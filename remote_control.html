@@ -1,0 +1,572 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>桌面小螢幕 MQTT 完整控制台</title>
+<script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+<style>
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;background:#121212;color:#f5f5f5;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;height:100%;}
+  .wrap{max-width:1440px;margin:0 auto;padding:10px 14px;min-height:100vh;display:flex;flex-direction:column;gap:10px;}
+  .topbar{background:#1e1e1e;border-radius:10px;padding:8px 14px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;box-shadow:0 2px 8px rgba(0,0,0,.35);}
+  .topbar h2{margin:0;font-size:16px;white-space:nowrap;}
+  .badge{display:inline-block;padding:2px 8px;border-radius:12px;font-size:11px;margin-left:6px;background:#b71c1c;}
+  .badge.on{background:#2e7d32;}
+  .status{font-size:12px;color:#bbb;line-height:1.5;text-align:right;}
+  .status b{color:#ffd54f;}
+  .dash{flex:1;display:grid;grid-template-columns:1fr 1.1fr 1fr;gap:10px;align-items:stretch;}
+  .col{display:flex;flex-direction:column;gap:10px;}
+  .card{background:#1e1e1e;border-radius:10px;padding:10px 12px;box-shadow:0 2px 8px rgba(0,0,0,.35);text-align:center;}
+  .card.grow{flex:1;display:flex;flex-direction:column;}
+  .title{font-size:13px;font-weight:600;margin-bottom:6px;color:#e0e0e0;text-align:left;border-left:3px solid #1976d2;padding-left:7px;}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px;}
+  .grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin-top:6px;}
+  .grid6{display:grid;grid-template-columns:repeat(6,1fr);gap:5px;margin-top:6px;}
+  button{background:#2d2d2d;color:#fff;border:none;border-radius:7px;padding:6px 8px;font-size:12.5px;cursor:pointer;transition:.15s;white-space:nowrap;}
+  button:active{transform:scale(.97);background:#444;}
+  button:disabled{opacity:.45;cursor:not-allowed;}
+  .active{background:#1976d2 !important;}
+  .warn{background:#b71c1c;}
+  .ok{background:#2e7d32;}
+  .full{grid-column:1/-1;}
+  canvas{background:#000;border:2px solid #444;border-radius:7px;margin:4px auto;display:block;touch-action:none;}
+  .plist{flex:1;overflow-y:auto;max-height:175px;margin-top:6px;padding-right:2px;}
+  .row{display:flex;justify-content:space-between;align-items:center;background:#262626;border-radius:6px;padding:5px 8px;margin-top:5px;font-size:12px;}
+  .row button{padding:4px 7px;font-size:11.5px;margin-left:4px;}
+  input[type=file]{width:100%;margin:2px 0;color:#ccc;font-size:11.5px;}
+  input[type=range]{flex:1;accent-color:#1976d2;}
+  input[type=number],input[type=text],input[type=password],textarea,select{background:#2a2a2a;color:#fff;border:1px solid #444;border-radius:6px;padding:5px 7px;font-size:12.5px;}
+  input[type=text]{width:100%;text-align:center;}
+  textarea{width:100%;resize:none;margin-top:4px;}
+  .inline{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:6px;font-size:12.5px;flex-wrap:wrap;}
+  .hint{font-size:11px;color:#888;margin-top:4px;}
+  .swatch{height:22px;padding:0;border:2px solid transparent;}
+  .swatch.sel{border-color:#fff;transform:scale(1.06);}
+  @media (max-width:960px){.dash{grid-template-columns:1fr;}.status{text-align:left;}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+      <h2>☁️ 桌面小螢幕 MQTT 控制台</h2>
+      <span id="conn" class="badge">未連線</span>
+      <input type="text" id="ch" value="silver1031" placeholder="頻道密鑰" style="width:110px;text-align:left;padding:4px 6px;">
+      <button class="active" onclick="connectMqtt()" style="padding:4px 8px;font-size:12px;">重連</button>
+    </div>
+    <div class="status" id="st">等待 ESP32 狀態回報...</div>
+  </div>
+
+  <div class="dash">
+    <!-- 左欄：頁面遙控、亮度、時鐘、WiFi / OTA -->
+    <div class="col">
+      <div class="card">
+        <div class="title">🎮 切換頁面</div>
+        <div class="grid4">
+          <button id="m0" onclick="sendCmd({mode:0})">🕒 時鐘</button>
+          <button id="m1" onclick="sendCmd({mode:1})">🌤️ 天氣</button>
+          <button id="m2" onclick="sendCmd({mode:2})">🖼️ 相簿</button>
+          <button id="m6" onclick="sendCmd({mode:6})">📸 IG</button>
+          <button id="m5" onclick="sendCmd({mode:5})">📈 台股</button>
+          <button id="m4" onclick="sendCmd({mode:4})">💻 監控</button>
+          <button id="m3" onclick="sendCmd({mode:3})">✍️ 便利貼</button>
+          <button onclick="sendCmd({refresh:true})">🔄 更新</button>
+        </div>
+        <div class="grid">
+          <button onclick="sendCmd({sub:'prev'})">⬅️ 上一個項目</button>
+          <button onclick="sendCmd({sub:'next'})">下一個項目 ➡️</button>
+        </div>
+        <div class="hint" style="text-align:left;line-height:1.5;margin-top:5px;">⏱️ 自動更新：時鐘/相簿 1分 ｜ 天氣 10分 ｜ AQI 1小時 ｜ 台股/IG 30分 ｜ 監控 2秒</div>
+      </div>
+
+      <div class="card">
+        <div class="title">💡 亮度與夜間息屏</div>
+        <div class="grid">
+          <button id="bl" onclick="sendCmd({backlight:'toggle'})">💡 背光：開</button>
+          <button id="ap" onclick="sendCmd({autoplay:'toggle'})">🔁 輪播：關</button>
+        </div>
+        <div class="inline">
+          <span>亮度 <b id="brVal">100%</b></span>
+          <input type="range" id="br" min="10" max="255" value="255" oninput="document.getElementById('brVal').textContent=Math.round(this.value/255*100)+'%'" onchange="sendCmd({brightness:Number(this.value)})">
+        </div>
+        <div class="inline">
+          <button id="nmBtn" onclick="toggleNight()">🌙 夜間息屏：關</button>
+          <span><input type="number" id="nStart" min="0" max="23" value="0" style="width:44px;">～<input type="number" id="nEnd" min="0" max="23" value="7" style="width:44px;">點</span>
+          <button onclick="saveNight()">套用</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="title">🕒 時鐘與開機外觀</div>
+        <div class="inline" style="margin-top:4px;">
+          <div class="grid6" style="flex:1;margin-top:0;">
+            <button id="cc0" class="swatch" style="background:#ffeb3b" onclick="sendCmd({clockColor:0})"></button>
+            <button id="cc1" class="swatch" style="background:#ffffff" onclick="sendCmd({clockColor:1})"></button>
+            <button id="cc2" class="swatch" style="background:#00e5ff" onclick="sendCmd({clockColor:2})"></button>
+            <button id="cc3" class="swatch" style="background:#ff80ab" onclick="sendCmd({clockColor:3})"></button>
+            <button id="cc4" class="swatch" style="background:#69f0ae" onclick="sendCmd({clockColor:4})"></button>
+            <button id="cc5" class="swatch" style="background:#ff9100" onclick="sendCmd({clockColor:5})"></button>
+          </div>
+          <button onclick="sendCmd({clockBg:-1})">預設桌布</button>
+          <button onclick="sendCmd({bootBg:-1})">預設開機圖</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="title">⚙️ 系統設定（WiFi ＆ 雲端 OTA）</div>
+        <div class="inline" style="margin-top:4px;">
+          <input type="text" id="wSsid" placeholder="2.4G SSID" style="flex:1;min-width:80px;">
+          <input type="password" id="wPass" placeholder="密碼" style="flex:1;min-width:80px;">
+          <button class="warn" onclick="saveWifi()">換 WiFi</button>
+        </div>
+        <div class="inline" style="margin-top:6px;">
+          <input type="text" id="otaUrl" placeholder="雲端 OTA .bin 網址" style="flex:1;text-align:left;">
+          <button class="warn" onclick="sendOta()">🚀 更新韌體</button>
+        </div>
+        <div class="hint" id="wMsg">區網無線燒錄請於 Arduino IDE 選取連接埠 gestureweather</div>
+      </div>
+    </div>
+
+    <!-- 中欄：中上 IG + 中下相簿 -->
+    <div class="col">
+      <div class="card">
+        <div class="title">📸 Instagram 帳號、顏色 ＆ 頭貼</div>
+        <div class="inline" style="margin-top:4px;">
+          <input type="text" id="igIn" placeholder="IG 公開帳號 (免加@)" style="flex:1;text-align:left;">
+          <button class="ok" onclick="saveIg()">💾 儲存 IG</button>
+        </div>
+        <div class="grid" id="igNewRow" style="display:none;">
+          <button class="warn full" onclick="sendCmd({igClearNew:true})">🔴 偵測到新貼文！點此清除</button>
+        </div>
+        <div class="inline" style="margin-top:8px;">
+          <span>帳號<br><input type="color" id="igc0" value="#00e5ff"></span>
+          <span>追蹤<br><input type="color" id="igc1" value="#ffeb3b"></span>
+          <span>標籤<br><input type="color" id="igc2" value="#bdbdbd"></span>
+          <span style="display:none;">貼文<br><input type="color" id="igc3" value="#ff80ab"></span>
+          <span style="display:none;">追蹤中<br><input type="color" id="igc4" value="#69f0ae"></span>
+          <button class="active" onclick="saveIgColors()">🎨 套用</button>
+        </div>
+        <div class="inline" style="margin-top:8px;">
+          <canvas id="igCv" width="64" height="64" style="width:56px;height:56px;border-radius:50%;margin:0;border:2px solid #f81f90;"></canvas>
+          <div style="flex:1;text-align:left;">
+            <input type="file" id="igFile" accept="image/*" style="margin:0 0 4px;">
+            <div class="grid" style="margin-top:0;">
+              <button onclick="autoFetchIgAvatar()">🔄 自動抓頭貼</button>
+              <button id="igAvBtn" class="ok" onclick="uploadIgAvatar()" disabled>📤 手動上傳</button>
+            </div>
+          </div>
+        </div>
+        <div class="hint" id="igAvMsg">同區網可自動抓頭貼，也可手動選擇圖片透過 MQTT 上傳</div>
+      </div>
+
+      <div class="card grow">
+        <div class="title">📤 相簿照片上傳 ＆ 桌布管理</div>
+        <div class="inline" style="align-items:flex-start;gap:10px;margin-top:4px;">
+          <canvas id="cv" width="128" height="160" style="width:96px;height:120px;margin:0;flex-shrink:0;"></canvas>
+          <div style="flex:1;display:flex;flex-direction:column;gap:6px;text-align:left;">
+            <input type="file" id="file" accept="image/*">
+            <div class="grid" style="margin-top:0;">
+              <button id="fitCover" class="active" onclick="setFit('cover')">滿版裁切</button>
+              <button id="fitContain" onclick="setFit('contain')">完整縮放</button>
+            </div>
+            <button id="upBtn" class="ok" onclick="uploadPhoto()" disabled>📤 上傳</button>
+            <div class="hint" id="upMsg" style="margin-top:0;">支援 JPG / PNG / WebP（分塊雲端傳送）</div>
+          </div>
+        </div>
+        <div id="plistMeta" class="hint" style="margin-top:6px;"></div>
+        <div id="plist" class="plist"></div>
+      </div>
+    </div>
+
+    <!-- 右欄：右上台股 + 右下塗鴉便利貼 -->
+    <div class="col">
+      <div class="card">
+        <div class="title">📈 自訂台股看板</div>
+        <div class="inline" style="margin-top:4px;">
+          <select id="s0" style="flex:1;min-width:95px;"></select>
+          <select id="s1" style="flex:1;min-width:95px;"></select>
+          <select id="s2" style="flex:1;min-width:95px;"></select>
+          <button class="ok" onclick="saveStocks()">💾 儲存</button>
+        </div>
+        <div class="hint">選擇欲顯示的台股或 ETF，點儲存立即同步到小螢幕</div>
+      </div>
+
+      <div class="card grow">
+        <div class="title">✍️ 留言便利貼 ＆ 塗鴉板</div>
+        <div class="inline" style="align-items:flex-start;gap:10px;margin-top:4px;">
+          <canvas id="ncv" width="128" height="160" style="width:128px;height:160px;margin:0;flex-shrink:0;"></canvas>
+          <div style="flex:1;display:flex;flex-direction:column;gap:6px;">
+            <div class="inline" style="margin-top:0;justify-content:flex-start;">
+              <span>筆 <input type="color" id="penCol" value="#ffd54f"></span>
+              <span>底 <input type="color" id="bgCol" value="#101828"></span>
+              <select id="penSz" style="padding:3px;"><option value="2">細</option><option value="4" selected>中</option><option value="7">粗</option></select>
+              <button onclick="clearNote()">清空</button>
+            </div>
+            <textarea id="noteTxt" rows="4" placeholder="輸入文字或 Emoji..."></textarea>
+            <div class="grid" style="margin-top:0;">
+              <button onclick="drawTextOnNote()">🔤 寫上畫布</button>
+              <button id="noteBtn" class="ok" onclick="sendNote()">📤 送上螢幕</button>
+            </div>
+          </div>
+        </div>
+        <div class="hint" id="noteMsg">可在左側畫布塗鴉，或輸入文字寫上畫布後透過 MQTT 送出</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+let client = null, fitMode = 'cover', loadedImg = null, igAvLoaded = false, nightOn = false, inited = false, espIp = '', pendingAutoAvatar = false;
+let ackWaiter = null;
+const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+const ncv = document.getElementById('ncv'), nctx = ncv.getContext('2d');
+const igCv = document.getElementById('igCv'), igCtx = igCv.getContext('2d');
+let drawing = false, lastX = 0, lastY = 0;
+
+function topic(suf){ return 'gestureweather/' + document.getElementById('ch').value.trim() + '/' + suf; }
+
+function connectMqtt(){
+  if(client) { try{ client.end(true); }catch(e){} }
+  const badge = document.getElementById('conn');
+  badge.textContent = '連線中...'; badge.className = 'badge';
+  client = mqtt.connect('wss://broker.emqx.io:8084/mqtt', { clientId: 'gw_web_' + Math.random().toString(16).slice(2,8) });
+  client.on('connect', ()=>{
+    badge.textContent = '已連線'; badge.className = 'badge on';
+    client.subscribe(topic('status'));
+    client.subscribe(topic('img/ack'));
+    sendCmd({sync:true});
+  });
+  client.on('close', ()=>{ badge.textContent = '已斷線'; badge.className = 'badge'; });
+  client.on('message', (t, msg)=>{
+    if(t === topic('status')){
+      try{
+        const d = JSON.parse(msg.toString());
+        render(d);
+        if(pendingAutoAvatar && d.igHasAvUrl && d.ip){
+          pendingAutoAvatar = false;
+          autoFetchIgAvatar();
+        }
+      }catch(e){}
+    } else if(t === topic('img/ack')){
+      try{
+        const a = JSON.parse(msg.toString());
+        if(ackWaiter && ackWaiter.match(a)){
+          const w = ackWaiter; ackWaiter = null; clearTimeout(w.timer); w.resolve(a);
+        }
+      }catch(e){}
+    }
+  });
+}
+
+function sendCmd(obj){
+  if(!client || !client.connected){ alert('MQTT 尚未連線'); return; }
+  client.publish(topic('cmd'), JSON.stringify(obj));
+}
+
+function bytesToBase64(u8){
+  let bin = '';
+  for(let i = 0; i < u8.length; i++) bin += String.fromCharCode(u8[i]);
+  return btoa(bin);
+}
+
+function canvasToRgb565(c, w, h){
+  const data = c.getContext('2d').getImageData(0, 0, w, h).data;
+  const buf = new Uint8Array(w * h * 2);
+  for(let i = 0, j = 0; i < data.length; i += 4, j += 2){
+    const rgb565 = ((data[i] >> 3) << 11) | ((data[i+1] >> 2) << 5) | (data[i+2] >> 3);
+    buf[j] = rgb565 & 0xFF;
+    buf[j+1] = (rgb565 >> 8) & 0xFF;
+  }
+  return buf;
+}
+
+function canvasToJpegBytes(c, quality){
+  return new Promise(resolve=>{
+    c.toBlob(b=>b.arrayBuffer().then(ab=>resolve(new Uint8Array(ab))), 'image/jpeg', quality || 0.85);
+  });
+}
+
+function waitAck(stage, seq, timeoutMs){
+  return new Promise((resolve, reject)=>{
+    const timer = setTimeout(()=>{ ackWaiter = null; reject(new Error('timeout')); }, timeoutMs);
+    ackWaiter = {
+      timer,
+      resolve,
+      match: (a)=> a.stage === stage && (stage !== 'chunk' || a.seq === seq)
+    };
+  });
+}
+
+async function tryLanUpload(type, buf, fmt, msgEl){
+  if(!espIp || location.protocol === 'https:') return { fallback: true };
+  const ep = type === 'note' ? '/api/note' : (type === 'avatar' ? '/api/igavatar' : '/api/upload');
+  const ext = fmt === 'jpg' ? '.jpg' : '.rgb';
+  const fname = (type === 'note' ? 'note' : (type === 'avatar' ? 'avatar' : 'photo')) + ext;
+  const mime = fmt === 'jpg' ? 'image/jpeg' : 'application/octet-stream';
+  const fd = new FormData();
+  fd.append('file', new Blob([buf], {type:mime}), fname);
+  const ctrl = new AbortController();
+  const timer = setTimeout(()=>ctrl.abort(), 3000);
+  try{
+    msgEl.textContent = '嘗試區網直連高速上傳 (' + (buf.length/1024).toFixed(1) + 'KB)...';
+    const r = await fetch('http://' + espIp + ep, { method:'POST', body:fd, signal:ctrl.signal });
+    clearTimeout(timer);
+    const d = await r.json();
+    if(d.error) return { ok: false, msg: d.error };
+    render(d);
+    return { ok: true, msg: '區網直連上傳成功 (' + (buf.length/1024).toFixed(1) + 'KB)！已顯示在小螢幕' };
+  }catch(e){
+    clearTimeout(timer);
+    return { fallback: true };
+  }
+}
+
+async function sendChunkedImage(type, buf, fmt, msgEl, btnEl){
+  btnEl.disabled = true;
+  const lan = await tryLanUpload(type, buf, fmt, msgEl);
+  if(!lan.fallback){
+    msgEl.textContent = (lan.ok ? '✅ ' : '❌ ') + lan.msg;
+    btnEl.disabled = false;
+    return;
+  }
+
+  if(!client || !client.connected){ alert('區網無法連線且 MQTT 尚未連線'); btnEl.disabled = false; return; }
+  const chunkSize = 1536;
+  const totalChunks = Math.ceil(buf.length / chunkSize);
+  try{
+    msgEl.textContent = '外網模式：準備上傳 (' + (buf.length/1024).toFixed(1) + 'KB)...';
+    const startP = waitAck('start', -1, 4000);
+    client.publish(topic('img/start'), JSON.stringify({type: type, fmt: fmt, size: buf.length}));
+    const startAck = await startP;
+    if(!startAck.ok){ msgEl.textContent = '❌ ' + startAck.msg; btnEl.disabled = false; return; }
+
+    for(let i = 0; i < totalChunks; i++){
+      const slice = buf.slice(i * chunkSize, (i + 1) * chunkSize);
+      const payload = JSON.stringify({seq: i, b64: bytesToBase64(slice)});
+      let ack = null;
+      for(let retry = 0; retry < 3; retry++){
+        const p = waitAck('chunk', i, 2500);
+        client.publish(topic('img/chunk'), payload);
+        try{ ack = await p; break; }catch(e){}
+      }
+      if(!ack || !ack.ok){
+        msgEl.textContent = '❌ 傳送中斷：' + (ack ? ack.msg : '逾時無回應');
+        btnEl.disabled = false;
+        return;
+      }
+      msgEl.textContent = 'MQTT 傳送中 ' + Math.round((i+1)/totalChunks*100) + '%';
+    }
+    msgEl.textContent = '等待 ESP32 寫入確認...';
+    const endP = waitAck('end', -1, 5000);
+    client.publish(topic('img/end'), JSON.stringify({type: type}));
+    const endAck = await endP;
+    msgEl.textContent = (endAck.ok ? '✅ ' : '❌ ') + endAck.msg;
+  }catch(e){
+    msgEl.textContent = '❌ 上傳逾時，請確認 ESP32 已連網後重試';
+  }
+  btnEl.disabled = false;
+}
+
+// --- Note / Drawing ---
+function clearNote(){ nctx.fillStyle = document.getElementById('bgCol').value; nctx.fillRect(0, 0, 128, 160); }
+clearNote();
+function getPos(e){ const r = ncv.getBoundingClientRect(), t = e.touches ? e.touches[0] : e; return [(t.clientX - r.left)*128/r.width, (t.clientY - r.top)*160/r.height]; }
+function startDraw(e){ drawing = true; [lastX, lastY] = getPos(e); e.preventDefault(); }
+function moveDraw(e){
+  if(!drawing) return;
+  const [x, y] = getPos(e);
+  nctx.strokeStyle = document.getElementById('penCol').value;
+  nctx.lineWidth = Number(document.getElementById('penSz').value);
+  nctx.lineCap = 'round';
+  nctx.beginPath(); nctx.moveTo(lastX, lastY); nctx.lineTo(x, y); nctx.stroke();
+  lastX = x; lastY = y; e.preventDefault();
+}
+function endDraw(){ drawing = false; }
+ncv.addEventListener('mousedown', startDraw); ncv.addEventListener('mousemove', moveDraw); window.addEventListener('mouseup', endDraw);
+ncv.addEventListener('touchstart', startDraw, {passive:false}); ncv.addEventListener('touchmove', moveDraw, {passive:false}); ncv.addEventListener('touchend', endDraw);
+function drawTextOnNote(){
+  clearNote();
+  const lines = document.getElementById('noteTxt').value.split('\n');
+  nctx.fillStyle = document.getElementById('penCol').value;
+  nctx.font = 'bold 18px sans-serif'; nctx.textAlign = 'center'; nctx.textBaseline = 'middle';
+  const lh = 26, startY = 80 - ((lines.length - 1) * lh) / 2;
+  lines.forEach((line, idx) => nctx.fillText(line, 64, startY + idx * lh, 120));
+}
+async function sendNote(){
+  const jpg = await canvasToJpegBytes(ncv, 0.85);
+  sendChunkedImage('note', jpg, 'jpg', document.getElementById('noteMsg'), document.getElementById('noteBtn'));
+}
+
+// --- Photo Upload ---
+function setFit(m){ fitMode = m; document.getElementById('fitCover').className = (m==='cover'?'active':''); document.getElementById('fitContain').className = (m==='contain'?'active':''); drawPreview(); }
+function drawPreview(){
+  if(!loadedImg) return;
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 128, 160);
+  const iw = loadedImg.width, ih = loadedImg.height;
+  const s = (fitMode === 'cover') ? Math.max(128/iw, 160/ih) : Math.min(128/iw, 160/ih);
+  const nw = iw*s, nh = ih*s;
+  ctx.drawImage(loadedImg, (128-nw)/2, (160-nh)/2, nw, nh);
+}
+document.getElementById('file').addEventListener('change', (e)=>{
+  const f = e.target.files[0]; if(!f) return;
+  const img = new Image();
+  img.onload = ()=>{ loadedImg = img; drawPreview(); document.getElementById('upBtn').disabled = false; document.getElementById('upMsg').textContent = '已載入預覽，可點上傳'; URL.revokeObjectURL(img.src); };
+  img.src = URL.createObjectURL(f);
+});
+async function uploadPhoto(){
+  if(!loadedImg) return;
+  const jpg = await canvasToJpegBytes(cv, 0.85);
+  sendChunkedImage('photo', jpg, 'jpg', document.getElementById('upMsg'), document.getElementById('upBtn'));
+}
+
+// --- IG Avatar ---
+document.getElementById('igFile').addEventListener('change', (e)=>{
+  const f = e.target.files[0]; if(!f) return;
+  const img = new Image();
+  img.onload = ()=>{
+    igCtx.fillStyle = '#000'; igCtx.fillRect(0,0,64,64);
+    igCtx.save(); igCtx.beginPath(); igCtx.arc(32,32,32,0,Math.PI*2); igCtx.clip();
+    const s = Math.max(64/img.width, 64/img.height);
+    const nw = img.width*s, nh = img.height*s;
+    igCtx.drawImage(img, (64-nw)/2, (64-nh)/2, nw, nh);
+    igCtx.restore();
+    igAvLoaded = true; document.getElementById('igAvBtn').disabled = false;
+    document.getElementById('igAvMsg').textContent = '頭貼已預覽，點上方按鈕上傳';
+    URL.revokeObjectURL(img.src);
+  };
+  img.src = URL.createObjectURL(f);
+});
+function uploadIgAvatar(){
+  if(!igAvLoaded) return;
+  sendChunkedImage('avatar', canvasToRgb565(igCv, 64, 64), 'rgb', document.getElementById('igAvMsg'), document.getElementById('igAvBtn'));
+}
+
+function autoFetchIgAvatar(){
+  const msg = document.getElementById('igAvMsg');
+  if(!espIp){ msg.textContent = '尚未取得 ESP32 IP，請先等狀態回報或手動上傳'; return; }
+  msg.textContent = '自動抓取 IG 頭貼中...';
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onload = ()=>{
+    igCtx.fillStyle = '#000'; igCtx.fillRect(0,0,64,64);
+    igCtx.save(); igCtx.beginPath(); igCtx.arc(32,32,32,0,Math.PI*2); igCtx.clip();
+    const s = Math.max(64/img.width, 64/img.height);
+    const nw = img.width*s, nh = img.height*s;
+    igCtx.drawImage(img, (64-nw)/2, (64-nh)/2, nw, nh);
+    igCtx.restore();
+    igAvLoaded = true; document.getElementById('igAvBtn').disabled = false;
+    uploadIgAvatar();
+  };
+  img.onerror = ()=>{ msg.textContent = '自動抓頭貼失敗（需與 ESP32 同區網），請改手動上傳'; };
+  img.src = 'http://' + espIp + '/api/igavatar_raw?t=' + Date.now();
+}
+
+// --- Settings ---
+function toggleNight(){ nightOn = !nightOn; saveNight(); }
+function saveNight(){ sendCmd({ nightMode: nightOn, nightStart: Number(document.getElementById('nStart').value), nightEnd: Number(document.getElementById('nEnd').value) }); }
+function saveStocks(){ sendCmd({ stocks: [document.getElementById('s0').value.trim(), document.getElementById('s1').value.trim(), document.getElementById('s2').value.trim()] }); }
+function saveIg(){ let u = document.getElementById('igIn').value.trim().replace(/^@+/, ''); if(u){ pendingAutoAvatar = true; document.getElementById('igAvMsg').textContent = '更新 IG 帳號並嘗試抓取頭貼...'; sendCmd({ igUser: u }); } }
+function saveIgColors(){ let arr = []; for(let i=0;i<5;i++) arr.push(document.getElementById('igc'+i).value); sendCmd({ igColors: arr }); }
+function saveWifi(){
+  const ss = document.getElementById('wSsid').value.trim(), pw = document.getElementById('wPass').value;
+  if(!ss){ alert('請輸入 WiFi 名稱'); return; }
+  if(!confirm('確定切換 WiFi 為「'+ss+'」並重開機嗎？')) return;
+  document.getElementById('wMsg').textContent = '已送出新 WiFi，ESP32 重新開機中...';
+  sendCmd({ wifiSsid: ss, wifiPass: pw });
+}
+function sendOta(){
+  const u = document.getElementById('otaUrl').value.trim();
+  if(!u.startsWith('http')){ alert('請輸入正確的 http/https .bin 網址'); return; }
+  if(!confirm('確定推送遠端韌體更新嗎？')) return;
+  client.publish(topic('ota'), JSON.stringify({url: u}));
+}
+
+const TW_STOCK_GROUPS = [
+  { label: '熱門科技 / 權值', items: [
+    ['2330','台積電'],['2317','鴻海'],['2454','聯發科'],['2382','廣達'],['2308','台達電'],
+    ['2303','聯電'],['3711','日月光投控'],['3231','緯創'],['6669','緯穎'],['2376','技嘉'],
+    ['2357','華碩'],['2377','微星'],['3017','奇鋐'],['3324','雙鴻'],['3661','世芯-KY'],
+    ['3443','創意'],['2345','智邦'],['3008','大立光'],['2356','英業達'],['2324','仁寶'],
+    ['4938','和碩'],['3037','欣興'],['2383','台光電'],['8069','元太'],['8299','群聯'],
+    ['6488','環球晶'],['2412','中華電']
+  ]},
+  { label: '熱門 ETF', items: [
+    ['0050','元大台灣50'],['006208','富邦台50'],['0056','元大高股息'],['00878','國泰永續高股息'],
+    ['00919','群益台灣精選高息'],['00929','復華台灣科技優息'],['00940','元大台灣價值高息'],
+    ['00713','元大台灣高息低波'],['00631L','元大台灣50正2'],['00679B','元大美債20年'],['00687B','國泰20年美債']
+  ]},
+  { label: '金融 / 航運 / 傳產', items: [
+    ['2881','富邦金'],['2882','國泰金'],['2891','中信金'],['2886','兆豐金'],['2884','玉山金'],
+    ['2892','第一金'],['2885','元大金'],['5880','合庫金'],['2603','長榮'],['2609','陽明'],
+    ['2615','萬海'],['2618','長榮航'],['2610','華航'],['2002','中鋼'],['1216','統一'],
+    ['2912','統一超'],['1301','台塑'],['1303','南亞']
+  ]}
+];
+function initStockSelects(){
+  ['s0','s1','s2'].forEach(id=>{
+    const sel = document.getElementById(id);
+    sel.innerHTML = '';
+    TW_STOCK_GROUPS.forEach(g=>{
+      const og = document.createElement('optgroup');
+      og.label = g.label;
+      g.items.forEach(([code, name])=>{
+        const opt = document.createElement('option');
+        opt.value = code; opt.textContent = name;
+        og.appendChild(opt);
+      });
+      sel.appendChild(og);
+    });
+  });
+}
+function setStockSelectValue(id, code){
+  const sel = document.getElementById(id);
+  if(!Array.from(sel.options).some(o=>o.value === code)){
+    const opt = document.createElement('option');
+    opt.value = code; opt.textContent = code;
+    sel.appendChild(opt);
+  }
+  sel.value = code;
+}
+initStockSelects();
+
+function render(d){
+  if(d.ip) espIp = d.ip;
+  let s = '目前：<b>' + d.modeName + (d.subName ? ' - ' + d.subName : '') + '</b> ｜ 背光：<b>' + (d.backlight ? Math.round(d.brightness/255*100)+'%' : '關') + '</b> ｜ IG @' + d.igUser + ': <b>' + d.igFollowers + '</b>' + (d.igNewPost ? ' <b style="color:#ff5252">[NEW!]</b>' : '');
+  s += '<br>' + d.zh + ' ｜ ' + d.ch + '<br>' + d.fin;
+  document.getElementById('st').innerHTML = s;
+  document.getElementById('igNewRow').style.display = d.igNewPost ? 'grid' : 'none';
+  for(let i=0;i<7;i++) document.getElementById('m'+i).className = (d.mode===i ? 'active' : '');
+  for(let i=0;i<6;i++) document.getElementById('cc'+i).className = 'swatch' + (d.clockColor===i ? ' sel' : '');
+  let bl = document.getElementById('bl'); bl.textContent = d.backlight ? '💡 背光：開' : '🌙 背光：關'; bl.className = d.backlight ? 'ok' : 'warn';
+  let ap = document.getElementById('ap'); ap.textContent = d.autoplay ? '🔁 輪播：開' : '🔁 輪播：關'; ap.className = d.autoplay ? 'active' : '';
+  document.getElementById('br').value = d.brightness;
+  document.getElementById('brVal').textContent = Math.round(d.brightness/255*100) + '%';
+  nightOn = d.nightMode;
+  let nm = document.getElementById('nmBtn'); nm.textContent = nightOn ? '🌙 夜間息屏：開' : '🌙 夜間息屏：關'; nm.className = nightOn ? 'active' : '';
+  document.getElementById('nStart').value = d.nightStart;
+  document.getElementById('nEnd').value = d.nightEnd;
+  if(!inited){
+    setStockSelectValue('s0', d.s0); setStockSelectValue('s1', d.s1); setStockSelectValue('s2', d.s2);
+    document.getElementById('igIn').value = d.igUser;
+    if(d.igColors) for(let i=0;i<5;i++) document.getElementById('igc'+i).value = d.igColors[i];
+    inited = true;
+  }
+  document.getElementById('plistMeta').textContent = '內建 ' + d.builtinPhotos + ' 張 ｜ 已上傳 ' + d.uploadedCount + ' / ' + d.maxUpload + ' 張' + (d.fsFreeKB !== undefined ? ' ｜ 剩餘 ' + d.fsFreeKB + ' KB' : '');
+  let pl = '';
+  for(let i=0;i<d.uploadedCount;i++){
+    const gIdx = d.builtinPhotos + i;
+    pl += '<div class="row"><span>照片 #' + (i+1) + (d.clockBgIdx===i ? ' [桌布]' : '') + (d.bootBgIdx===i ? ' [開機]' : '') + '</span><div>';
+    pl += '<button onclick="sendCmd({showPhoto:' + gIdx + '})">顯示</button>';
+    pl += '<button class="active" onclick="sendCmd({clockBg:' + i + '})">設桌布</button>';
+    pl += '<button class="ok" onclick="sendCmd({bootBg:' + i + '})">設開機</button>';
+    pl += '<button class="warn" onclick="sendCmd({delPhoto:' + i + '})">刪</button>';
+    pl += '</div></div>';
+  }
+  document.getElementById('plist').innerHTML = pl;
+}
+
+connectMqtt();
+</script>
+</body>
+</html>
