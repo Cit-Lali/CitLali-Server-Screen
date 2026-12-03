@@ -152,6 +152,11 @@
           <input type="text" id="otaUrl" placeholder="雲端 OTA .bin 網址" style="flex:1;text-align:left;">
           <button class="warn" onclick="sendOta()">🚀 更新韌體</button>
         </div>
+        <div class="grid" style="margin-top:6px;">
+          <button id="expBtn" class="ok" onclick="exportFullBackup()">💾 匯出設定與照片</button>
+          <button id="impBtn" class="active" onclick="document.getElementById('impFile').click()">📂 匯入還原</button>
+          <input type="file" id="impFile" accept=".json" style="display:none;" onchange="importFullBackup(this)">
+        </div>
         <div class="hint" id="wMsg">區網無線燒錄請於 Arduino IDE 選取連接埠 gestureweather</div>
       </div>
     </div>
@@ -190,7 +195,7 @@
 
       <div class="card grow" data-page="2">
         <div class="title">📤 相簿照片上傳 ＆ 桌布管理</div>
-        <canvas id="cv" width="128" height="160" style="width:176px;height:220px;margin:6px auto;cursor:grab;"></canvas>
+        <canvas id="cv" width="384" height="480" style="width:176px;height:220px;margin:6px auto;cursor:grab;"></canvas>
         <div class="inline" style="margin-top:4px;gap:8px;">
           <input type="file" id="file" accept="image/*" style="flex:1;min-width:120px;">
           <button id="upBtn" class="ok" onclick="uploadPhoto()" disabled style="padding:6px 16px;">📤 上傳</button>
@@ -498,9 +503,10 @@ function setZoom(z){
 }
 function drawPreview(){
   if(!loadedImg) return;
-  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 128, 160);
-  const clamped = drawSmoothImage(ctx, loadedImg, 128, 160, fitMode, imgPanX, imgPanY, imgZoom);
-  imgPanX = clamped.panX; imgPanY = clamped.panY;
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, cv.width, cv.height);
+  const clamped = drawSmoothImage(ctx, loadedImg, cv.width, cv.height, fitMode, imgPanX * (cv.width / 128), imgPanY * (cv.height / 160), imgZoom);
+  imgPanX = clamped.panX / (cv.width / 128);
+  imgPanY = clamped.panY / (cv.height / 160);
 }
 cv.addEventListener('wheel', e => {
   if(!loadedImg) return;
@@ -557,7 +563,12 @@ document.getElementById('file').addEventListener('change', (e)=>{
 });
 async function uploadPhoto(){
   if(!loadedImg) return;
-  const jpg = await canvasToJpegBytes(cv, 0.93);
+  const exp = document.createElement('canvas');
+  exp.width = 128; exp.height = 160;
+  const ectx = exp.getContext('2d');
+  ectx.fillStyle = '#000'; ectx.fillRect(0, 0, 128, 160);
+  drawSmoothImage(ectx, loadedImg, 128, 160, fitMode, imgPanX, imgPanY, imgZoom);
+  const jpg = await canvasToJpegBytes(exp, 0.93);
   sendChunkedImage('photo', jpg, 'jpg', document.getElementById('upMsg'), document.getElementById('upBtn'));
 }
 
@@ -618,6 +629,145 @@ function sendOta(){
   if(!u.startsWith('http')){ alert('請輸入正確的 http/https .bin 網址'); return; }
   if(!confirm('確定推送遠端韌體更新嗎？')) return;
   client.publish(topic('ota'), JSON.stringify({url: u}));
+}
+
+async function fetchPhotoBytesForBackup(gIdx, totalP){
+  const k = gIdx + '|' + totalP;
+  if(thumbCache[k]){
+    const r = await fetch(thumbCache[k]);
+    return new Uint8Array(await r.arrayBuffer());
+  }
+  if(espIp && location.protocol !== 'https:'){
+    try{
+      const r = await fetch('http://' + espIp + '/api/photo_img?i=' + gIdx + '&n=' + totalP);
+      if(r.ok) return new Uint8Array(await r.arrayBuffer());
+    }catch(e){}
+  }
+  if(client && client.connected){
+    return await new Promise((resolve, reject)=>{
+      const t0 = Date.now();
+      sendCmd({getPhoto: gIdx});
+      const iv = setInterval(async ()=>{
+        if(thumbCache[k]){
+          clearInterval(iv);
+          const r = await fetch(thumbCache[k]);
+          resolve(new Uint8Array(await r.arrayBuffer()));
+        } else if(Date.now() - t0 > 8000){
+          clearInterval(iv);
+          reject(new Error('timeout'));
+        }
+      }, 150);
+    });
+  }
+  throw new Error('無法取得照片');
+}
+
+async function exportFullBackup(){
+  if(!lastStatusData){ alert('尚未收到 ESP32 狀態，請稍候再試'); return; }
+  const btn = document.getElementById('expBtn'), msg = document.getElementById('wMsg');
+  btn.disabled = true;
+  const d = lastStatusData;
+  const totalP = (d.builtinPhotos || 0) + (d.uploadedCount || 0);
+  const photos = [];
+  try{
+    for(let i = 0; i < (d.uploadedCount || 0); i++){
+      msg.textContent = '備份照片中 (' + (i+1) + '/' + d.uploadedCount + ')...';
+      const u8 = await fetchPhotoBytesForBackup(d.builtinPhotos + i, totalP);
+      photos.push(bytesToBase64(u8));
+    }
+    const backup = {
+      version: 1,
+      savedAt: new Date().toISOString(),
+      settings: {
+        brightness: d.brightness,
+        nightMode: d.nightMode,
+        nightStart: d.nightStart,
+        nightEnd: d.nightEnd,
+        clockColor: d.clockColor,
+        clockBgIdx: d.clockBgIdx,
+        bootBgIdx: d.bootBgIdx,
+        weatherCity: d.weatherCity,
+        stocks: [d.s0, d.s1, d.s2],
+        igUser: d.igUser,
+        igColors: d.igColors,
+        autoPlayMask: d.autoPlayMask,
+        autoPlayOrder: d.autoPlayOrder || pageOrder
+      },
+      photos: photos
+    };
+    const blob = new Blob([JSON.stringify(backup)], {type:'application/json'});
+    const a = document.createElement('a');
+    const ts = new Date().toISOString().slice(0,16).replace(/[-:T]/g,'');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'citlali_backup_' + ts + '.json';
+    a.click();
+    URL.revokeObjectURL(a.href);
+    msg.textContent = '✅ 已匯出設定與 ' + photos.length + ' 張照片！';
+  }catch(e){
+    msg.textContent = '❌ 匯出失敗：' + e.message;
+  }
+  btn.disabled = false;
+}
+
+async function importFullBackup(input){
+  const f = input.files[0]; input.value = '';
+  if(!f) return;
+  const btn = document.getElementById('impBtn'), msg = document.getElementById('wMsg');
+  btn.disabled = true;
+  try{
+    const backup = JSON.parse(await f.text());
+    const s = backup.settings || {};
+    const photos = Array.isArray(backup.photos) ? backup.photos : [];
+    if(!confirm('確定還原備份嗎？（包含全部設定與 ' + photos.length + ' 張照片）')){ btn.disabled = false; return; }
+    if(!confirm('確定還原備份嗎？（會先清空目前相簿，再還原全部設定與 ' + photos.length + ' 張照片）')){ btn.disabled = false; return; }
+    msg.textContent = '清除舊照片中...';
+    const curCnt = (lastStatusData && lastStatusData.uploadedCount) || 0;
+    for(let i = curCnt - 1; i >= 0; i--){
+      if(espIp && location.protocol !== 'https:'){
+        try{ await fetch('http://' + espIp + '/api/delphoto?i=' + i); }catch(e){ sendCmd({delPhoto: i}); await new Promise(r=>setTimeout(r, 250)); }
+      } else {
+        sendCmd({delPhoto: i});
+        await new Promise(r=>setTimeout(r, 250));
+      }
+    }
+    msg.textContent = '還原系統設定中...';
+    const baseCmd = {};
+    if(s.brightness !== undefined) baseCmd.brightness = s.brightness;
+    if(s.nightMode !== undefined) { baseCmd.nightMode = s.nightMode; baseCmd.nightStart = s.nightStart; baseCmd.nightEnd = s.nightEnd; }
+    if(s.clockColor !== undefined) baseCmd.clockColor = s.clockColor;
+    if(s.autoPlayMask !== undefined) baseCmd.autoPlayMask = s.autoPlayMask;
+    if(Array.isArray(s.autoPlayOrder) && s.autoPlayOrder.length === 7) baseCmd.autoPlayOrder = s.autoPlayOrder;
+    if(Array.isArray(s.igColors)) baseCmd.igColors = s.igColors;
+    sendCmd(baseCmd);
+    await new Promise(r=>setTimeout(r, 400));
+    if(s.weatherCity !== undefined){ sendCmd({weatherCity: s.weatherCity}); await new Promise(r=>setTimeout(r, 500)); }
+    if(Array.isArray(s.stocks) && s.stocks.length === 3){ sendCmd({stocks: s.stocks}); await new Promise(r=>setTimeout(r, 500)); }
+    if(s.igUser){ sendCmd({igUser: s.igUser}); await new Promise(r=>setTimeout(r, 500)); }
+
+    const startCount = (lastStatusData && lastStatusData.uploadedCount) || 0;
+    for(let i = 0; i < photos.length; i++){
+      msg.textContent = '還原照片中 (' + (i+1) + '/' + photos.length + ')...';
+      const bin = atob(photos[i]);
+      const u8 = new Uint8Array(bin.length);
+      for(let j=0;j<bin.length;j++) u8[j] = bin.charCodeAt(j);
+      await sendChunkedImage('photo', u8, 'jpg', msg, btn);
+      btn.disabled = true;
+      await new Promise(r=>setTimeout(r, 250));
+    }
+    if(s.clockBgIdx !== undefined && s.clockBgIdx >= 0 && s.clockBgIdx < photos.length){
+      sendCmd({clockBg: startCount + s.clockBgIdx});
+      sendCmd({clockBg: s.clockBgIdx});
+      await new Promise(r=>setTimeout(r, 250));
+    }
+    if(s.bootBgIdx !== undefined && s.bootBgIdx >= 0 && s.bootBgIdx < photos.length){
+      sendCmd({bootBg: startCount + s.bootBgIdx});
+      sendCmd({bootBg: s.bootBgIdx});
+    }
+    msg.textContent = '✅ 備份還原完成！（共還原 ' + photos.length + ' 張照片與所有設定）';
+  }catch(e){
+    msg.textContent = '❌ 還原失敗：檔案格式錯誤';
+  }
+  btn.disabled = false;
 }
 
 const TW_STOCK_GROUPS = [
@@ -703,8 +853,8 @@ function drawUrlOnCv(url, label){
   img.onload = ()=>{
     loadedImg = null;
     document.getElementById('upBtn').disabled = true;
-    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 128, 160);
-    ctx.drawImage(img, 0, 0, 128, 160);
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, cv.width, cv.height);
+    ctx.drawImage(img, 0, 0, cv.width, cv.height);
     document.getElementById('upMsg').textContent = '目前顯示：' + label + '（選擇新檔案即可上傳）';
   };
   img.src = url;
@@ -725,8 +875,8 @@ function previewExistingPhoto(gIdx, label){
     img.onload = ()=>{
       loadedImg = null;
       document.getElementById('upBtn').disabled = true;
-      ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 128, 160);
-      ctx.drawImage(img, 0, 0, 128, 160);
+      ctx.fillStyle = '#000'; ctx.fillRect(0, 0, cv.width, cv.height);
+      ctx.drawImage(img, 0, 0, cv.width, cv.height);
       document.getElementById('upMsg').textContent = '目前顯示：' + label + '（選擇新檔案即可上傳）';
     };
     img.onerror = ()=>{ requestMqttThumb(gIdx, totalP); };
@@ -1028,7 +1178,6 @@ plistEl.addEventListener('pointermove', e => {
 plistEl.addEventListener('pointerup', e => {
   if(!plistTap || plistTap.id !== e.pointerId) return;
   const t = plistTap; plistTap = null;
-  if(!t.moved) sendCmd({showPhoto: t.gIdx});
   if(!t.moved){
     sendCmd({showPhoto: t.gIdx});
     const upNum = t.gIdx - ((lastStatusData && lastStatusData.builtinPhotos) || 0) + 1;
