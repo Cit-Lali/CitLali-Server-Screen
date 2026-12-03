@@ -43,7 +43,37 @@
   .hint{font-size:11px;color:#888;margin-top:4px;}
   .swatch{height:22px;padding:0;border:2px solid transparent;}
   .swatch.sel{border-color:#fff;transform:scale(1.06);}
+  .outline-card{background:#1e1e1e;border-radius:10px;padding:10px 12px;box-shadow:0 2px 8px rgba(0,0,0,.35);}
+  .outline-bar{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;}
+  .outline-grid{display:grid;grid-template-columns:repeat(7,minmax(115px,1fr));gap:8px;}
+  .page-tile{background:#161616;border:2px solid #2c2c2c;border-radius:9px;padding:6px;cursor:grab;transition:opacity .15s,border-color .15s,transform .15s,box-shadow .15s;display:flex;flex-direction:column;gap:5px;opacity:1;user-select:none;-webkit-user-select:none;touch-action:none;}
+  .page-tile:hover{border-color:#666;}
+  .page-tile.muted{opacity:.38;filter:grayscale(35%);}
+  .page-tile.muted:hover{opacity:.65;}
+  .page-tile.selected{border-color:#ff69b4;box-shadow:0 0 0 1px rgba(255,105,180,.55),0 0 10px rgba(255,105,180,.28);}
+  .page-tile.placeholder{opacity:.28;border:2px dashed #4fc3f7;background:rgba(79,195,247,.08);box-shadow:none;}
+  .page-tile.placeholder *{visibility:hidden;}
+  .drag-ghost{position:fixed;pointer-events:none;z-index:9999;opacity:1 !important;filter:none !important;border:2px solid #4fc3f7 !important;background:#1e2a3a !important;transform:scale(1.08) rotate(-1.5deg);box-shadow:0 18px 38px rgba(0,0,0,.78),0 0 16px rgba(79,195,247,.45);transition:transform .14s ease,box-shadow .14s ease;margin:0;}
+  .pt-head{display:flex;justify-content:center;align-items:center;font-size:12px;font-weight:600;color:#e0e0e0;}
+  .pt-screen{background:#05070b;border:1px solid #333;border-radius:6px;height:78px;padding:5px;display:flex;flex-direction:column;justify-content:center;align-items:center;font-size:11px;line-height:1.35;color:#cfd8dc;overflow:hidden;text-align:center;position:relative;}
+  .pt-album-wrap{display:flex;align-items:center;justify-content:space-between;width:100%;height:100%;gap:5px;}
+  .pt-album-info{flex:1;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;position:relative;overflow:hidden;border-radius:4px;}
+  .pt-thumb{max-width:100%;max-height:100%;object-fit:contain;border-radius:4px;display:block;}
+  .pt-thumb-cnt{position:absolute;bottom:1px;left:2px;background:rgba(0,0,0,.68);color:#fff;font-size:9.5px;padding:0 4px;border-radius:3px;line-height:1.4;}
+  .pt-nav{display:flex;flex-direction:column;gap:4px;}
+  .pt-nav button{padding:3px 6px;font-size:10px;line-height:1;background:#263238;border-radius:4px;min-width:22px;}
+  .pt-nav button:hover{background:#37474f;}
+  .pt-foot{display:flex;justify-content:center;align-items:center;font-size:11px;color:#bbb;padding-top:2px;border-top:1px solid #262626;}
+  .pt-chk{display:flex;align-items:center;gap:4px;cursor:pointer;user-select:none;}
+  .pt-chk input{accent-color:#ff69b4;cursor:pointer;margin:0;}
+  .card{border:1.5px solid transparent;transition:opacity .18s,border-color .18s,filter .18s,box-shadow .18s;}
+  .card.selected{border-color:#ff69b4;box-shadow:0 0 0 1px rgba(255,105,180,.45),0 2px 12px rgba(255,105,180,.18);}
+  .card.readonly{opacity:.38;filter:grayscale(35%);border-color:#262626;}
+  .card.readonly.selected{border-color:#ff69b4;}
+  .card.readonly > :not(.title){pointer-events:none;user-select:none;}
+  @media (max-width:1100px){.outline-grid{grid-template-columns:repeat(4,1fr);}}
   @media (max-width:960px){.dash{grid-template-columns:1fr;}.status{text-align:left;}}
+  @media (max-width:600px){.outline-grid{grid-template-columns:repeat(2,1fr);}}
 </style>
 </head>
 <body>
@@ -58,33 +88,27 @@
     <div class="status" id="st">等待 ESP32 狀態回報...</div>
   </div>
 
-  <div class="dash">
-    <!-- 左欄：頁面遙控、亮度、時鐘、WiFi / OTA -->
-    <div class="col">
-      <div class="card">
-        <div class="title">🎮 切換頁面</div>
-        <div class="grid4">
-          <button id="m0" onclick="sendCmd({mode:0})">🕒 時鐘</button>
-          <button id="m1" onclick="sendCmd({mode:1})">🌤️ 天氣</button>
-          <button id="m2" onclick="sendCmd({mode:2})">🖼️ 相簿</button>
-          <button id="m6" onclick="sendCmd({mode:6})">📸 IG</button>
-          <button id="m5" onclick="sendCmd({mode:5})">📈 台股</button>
-          <button id="m4" onclick="sendCmd({mode:4})">💻 監控</button>
-          <button id="m3" onclick="sendCmd({mode:3})">✍️ 便利貼</button>
-          <button onclick="sendCmd({refresh:true})">🔄 更新</button>
-        </div>
-        <div class="grid">
-          <button onclick="sendCmd({sub:'prev'})">⬅️ 上一個項目</button>
-          <button onclick="sendCmd({sub:'next'})">下一個項目 ➡️</button>
-        </div>
-        <div class="hint" style="text-align:left;line-height:1.5;margin-top:5px;">⏱️ 自動更新：時鐘/相簿 1分 ｜ 天氣 10分 ｜ AQI 1小時 ｜ 台股/IG 30分 ｜ 監控 2秒</div>
+  <div class="outline-card">
+    <div class="outline-bar">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <div class="title" style="margin:0;">📑 頁面大綱預覽 ＆ 輪播勾選</div>
+        <button id="ap" onclick="sendCmd({autoplay:'toggle'})" style="padding:4px 10px;font-size:12px;">🔁 輪播：關</button>
       </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button onclick="sendCmd({refresh:true})">🔄 立即更新</button>
+      </div>
+    </div>
+    <div class="outline-grid" id="outlineGrid"></div>
+    <div class="hint" style="text-align:left;margin-top:6px;">⏱️ 自動更新：時鐘/相簿 1分 ｜ 天氣 10分 ｜ AQI 1小時 ｜ 台股/IG 30分 ｜ 監控 2秒</div>
+  </div>
 
+  <div class="dash">
+    <!-- 左欄：亮度、時鐘、WiFi / OTA -->
+    <div class="col">
       <div class="card">
         <div class="title">💡 亮度與夜間息屏</div>
         <div class="grid">
-          <button id="bl" onclick="sendCmd({backlight:'toggle'})">💡 背光：開</button>
-          <button id="ap" onclick="sendCmd({autoplay:'toggle'})">🔁 輪播：關</button>
+          <button id="bl" class="full" onclick="sendCmd({backlight:'toggle'})">💡 背光：開</button>
         </div>
         <div class="inline">
           <span>亮度 <b id="brVal">100%</b></span>
@@ -97,7 +121,7 @@
         </div>
       </div>
 
-      <div class="card">
+      <div class="card" data-page="0">
         <div class="title">🕒 時鐘與開機外觀</div>
         <div class="inline" style="margin-top:4px;">
           <div class="grid6" style="flex:1;margin-top:0;">
@@ -130,7 +154,7 @@
 
     <!-- 中欄：中上 IG + 中下相簿 -->
     <div class="col">
-      <div class="card">
+      <div class="card" data-page="6">
         <div class="title">📸 Instagram 帳號、顏色 ＆ 頭貼</div>
         <div class="inline" style="margin-top:4px;">
           <input type="text" id="igIn" placeholder="IG 公開帳號 (免加@)" style="flex:1;text-align:left;">
@@ -160,7 +184,7 @@
         <div class="hint" id="igAvMsg">同區網可自動抓頭貼，也可手動選擇圖片透過 MQTT 上傳</div>
       </div>
 
-      <div class="card grow">
+      <div class="card grow" data-page="2">
         <div class="title">📤 相簿照片上傳 ＆ 桌布管理</div>
         <div class="inline" style="align-items:flex-start;gap:10px;margin-top:4px;">
           <canvas id="cv" width="128" height="160" style="width:96px;height:120px;margin:0;flex-shrink:0;"></canvas>
@@ -179,9 +203,24 @@
       </div>
     </div>
 
-    <!-- 右欄：右上台股 + 右下塗鴉便利貼 -->
+    <!-- 右欄：天氣地區 + 台股 + 塗鴉便利貼 -->
     <div class="col">
-      <div class="card">
+      <div class="card" data-page="1">
+        <div class="title">🌤️ 天氣 ＆ AQI 地區</div>
+        <div class="inline" style="margin-top:4px;">
+          <select id="wCity" style="flex:1;">
+            <option value="0">台灣 · 中壢</option>
+            <option value="1">台灣 · 台北</option>
+            <option value="2">香港</option>
+            <option value="3">韓國 · 首爾</option>
+            <option value="4">英國 · 倫敦</option>
+          </select>
+          <button class="ok" onclick="saveWeatherCity()">💾 套用</button>
+        </div>
+        <div class="hint">切換後立即抓取該地區最新天氣與 PM2.5 / AQI</div>
+      </div>
+
+      <div class="card" data-page="5">
         <div class="title">📈 自訂台股看板</div>
         <div class="inline" style="margin-top:4px;">
           <select id="s0" style="flex:1;min-width:95px;"></select>
@@ -192,7 +231,7 @@
         <div class="hint">選擇欲顯示的台股或 ETF，點儲存立即同步到小螢幕</div>
       </div>
 
-      <div class="card grow">
+      <div class="card grow" data-page="3">
         <div class="title">✍️ 留言便利貼 ＆ 塗鴉板</div>
         <div class="inline" style="align-items:flex-start;gap:10px;margin-top:4px;">
           <canvas id="ncv" width="128" height="160" style="width:128px;height:160px;margin:0;flex-shrink:0;"></canvas>
@@ -394,8 +433,42 @@ function drawTextOnNote(){
   lines.forEach((line, idx) => nctx.fillText(line, 64, startY + idx * lh, 120));
 }
 async function sendNote(){
-  const jpg = await canvasToJpegBytes(ncv, 0.85);
+  const jpg = await canvasToJpegBytes(ncv, 0.93);
   sendChunkedImage('note', jpg, 'jpg', document.getElementById('noteMsg'), document.getElementById('noteBtn'));
+}
+
+function drawSmoothImage(targetCtx, img, dstW, dstH, mode){
+  const iw = img.width, ih = img.height;
+  let sx = 0, sy = 0, sw = iw, sh = ih, dx = 0, dy = 0, dw = dstW, dh = dstH;
+  if(mode === 'cover'){
+    const srcR = iw / ih, dstR = dstW / dstH;
+    if(srcR > dstR){ sw = ih * dstR; sx = (iw - sw) / 2; }
+    else { sh = iw / dstR; sy = (ih - sh) / 2; }
+  } else {
+    const s = Math.min(dstW / iw, dstH / ih);
+    dw = Math.round(iw * s); dh = Math.round(ih * s);
+    dx = Math.round((dstW - dw) / 2); dy = Math.round((dstH - dh) / 2);
+  }
+  let cur = document.createElement('canvas');
+  let cw = Math.max(dw, Math.min(Math.round(sw), dw * 8));
+  let ch = Math.max(dh, Math.min(Math.round(sh), dh * 8));
+  cur.width = cw; cur.height = ch;
+  let cctx = cur.getContext('2d');
+  cctx.imageSmoothingEnabled = true; cctx.imageSmoothingQuality = 'high';
+  cctx.drawImage(img, sx, sy, sw, sh, 0, 0, cw, ch);
+  while(cw > dw * 1.5 || ch > dh * 1.5){
+    const nw = Math.max(dw, Math.round(cw / 2));
+    const nh = Math.max(dh, Math.round(ch / 2));
+    const nxt = document.createElement('canvas');
+    nxt.width = nw; nxt.height = nh;
+    const nctx = nxt.getContext('2d');
+    nctx.imageSmoothingEnabled = true; nctx.imageSmoothingQuality = 'high';
+    nctx.drawImage(cur, 0, 0, cw, ch, 0, 0, nw, nh);
+    cur = nxt; cw = nw; ch = nh;
+  }
+  targetCtx.imageSmoothingEnabled = true;
+  targetCtx.imageSmoothingQuality = 'high';
+  targetCtx.drawImage(cur, 0, 0, cw, ch, dx, dy, dw, dh);
 }
 
 // --- Photo Upload ---
@@ -407,6 +480,7 @@ function drawPreview(){
   const s = (fitMode === 'cover') ? Math.max(128/iw, 160/ih) : Math.min(128/iw, 160/ih);
   const nw = iw*s, nh = ih*s;
   ctx.drawImage(loadedImg, (128-nw)/2, (160-nh)/2, nw, nh);
+  drawSmoothImage(ctx, loadedImg, 128, 160, fitMode);
 }
 document.getElementById('file').addEventListener('change', (e)=>{
   const f = e.target.files[0]; if(!f) return;
@@ -416,7 +490,7 @@ document.getElementById('file').addEventListener('change', (e)=>{
 });
 async function uploadPhoto(){
   if(!loadedImg) return;
-  const jpg = await canvasToJpegBytes(cv, 0.85);
+  const jpg = await canvasToJpegBytes(cv, 0.93);
   sendChunkedImage('photo', jpg, 'jpg', document.getElementById('upMsg'), document.getElementById('upBtn'));
 }
 
@@ -430,6 +504,7 @@ document.getElementById('igFile').addEventListener('change', (e)=>{
     const s = Math.max(64/img.width, 64/img.height);
     const nw = img.width*s, nh = img.height*s;
     igCtx.drawImage(img, (64-nw)/2, (64-nh)/2, nw, nh);
+    drawSmoothImage(igCtx, img, 64, 64, 'cover');
     igCtx.restore();
     igAvLoaded = true; document.getElementById('igAvBtn').disabled = false;
     document.getElementById('igAvMsg').textContent = '頭貼已預覽，點上方按鈕上傳';
@@ -454,6 +529,7 @@ function autoFetchIgAvatar(){
     const s = Math.max(64/img.width, 64/img.height);
     const nw = img.width*s, nh = img.height*s;
     igCtx.drawImage(img, (64-nw)/2, (64-nh)/2, nw, nh);
+    drawSmoothImage(igCtx, img, 64, 64, 'cover');
     igCtx.restore();
     igAvLoaded = true; document.getElementById('igAvBtn').disabled = false;
     uploadIgAvatar();
@@ -465,6 +541,7 @@ function autoFetchIgAvatar(){
 // --- Settings ---
 function toggleNight(){ nightOn = !nightOn; saveNight(); }
 function saveNight(){ sendCmd({ nightMode: nightOn, nightStart: Number(document.getElementById('nStart').value), nightEnd: Number(document.getElementById('nEnd').value) }); }
+function saveWeatherCity(){ sendCmd({ weatherCity: Number(document.getElementById('wCity').value) }); }
 function saveStocks(){ sendCmd({ stocks: [document.getElementById('s0').value.trim(), document.getElementById('s1').value.trim(), document.getElementById('s2').value.trim()] }); }
 function saveIg(){ let u = document.getElementById('igIn').value.trim().replace(/^@+/, ''); if(u){ pendingAutoAvatar = true; document.getElementById('igAvMsg').textContent = '更新 IG 帳號並嘗試抓取頭貼...'; sendCmd({ igUser: u }); } }
 function saveIgColors(){ let arr = []; for(let i=0;i<5;i++) arr.push(document.getElementById('igc'+i).value); sendCmd({ igColors: arr }); }
@@ -530,15 +607,225 @@ function setStockSelectValue(id, code){
 }
 initStockSelects();
 
+const PAGE_MAP = {
+  0: { icon: '🕒', name: '時鐘' },
+  1: { icon: '🌤️', name: '天氣' },
+  2: { icon: '🖼️', name: '相簿' },
+  6: { icon: '📸', name: 'IG' },
+  5: { icon: '📈', name: '台股' },
+  4: { icon: '💻', name: '監控' },
+  3: { icon: '✍️', name: '便利貼' }
+};
+const CLOCK_HEX = ['#ffeb3b','#ffffff','#00e5ff','#ff80ab','#69f0ae','#ff9100'];
+let activePage = 0, autoPlayMask = 0x7F;
+let pageOrder = [0, 1, 2, 6, 5, 4, 3];
+try {
+  const saved = JSON.parse(localStorage.getItem('gw_page_order') || 'null');
+  if(Array.isArray(saved) && saved.length === 7) pageOrder = saved;
+} catch(e){}
+let dragState = null, lastStatusData = null, lastPhotoThumbKey = '';
+
+function startDragNow(st, curX, curY){
+  if(st.dragging) return;
+  clearTimeout(st.timer);
+  const rect = st.tile.getBoundingClientRect();
+  st.offsetX = st.startX - rect.left;
+  st.offsetY = st.startY - rect.top;
+  const ghost = st.tile.cloneNode(true);
+  ghost.removeAttribute('id');
+  ghost.querySelectorAll('[id]').forEach(n => n.removeAttribute('id'));
+  ghost.classList.add('drag-ghost');
+  ghost.style.width = rect.width + 'px';
+  ghost.style.height = rect.height + 'px';
+  ghost.style.left = (curX - st.offsetX) + 'px';
+  ghost.style.top = (curY - st.offsetY) + 'px';
+  document.body.appendChild(ghost);
+  st.ghost = ghost;
+  st.dragging = true;
+  st.tile.classList.add('placeholder');
+  document.body.style.cursor = 'grabbing';
+  if(navigator.vibrate) try{ navigator.vibrate(15); }catch(err){}
+  try { st.tile.setPointerCapture(st.pointerId); } catch(err){}
+}
+
+function initOutline(){
+  const g = document.getElementById('outlineGrid');
+  g.innerHTML = pageOrder.map(mode => {
+    const p = PAGE_MAP[mode];
+    return '<div class="page-tile" id="tile' + mode + '" data-mode="' + mode + '">' +
+      '<div class="pt-head"><span>' + p.icon + ' ' + p.name + '</span></div>' +
+      '<div class="pt-screen" id="ptScr' + mode + '">載入中...</div>' +
+      '<div class="pt-foot"><label class="pt-chk" onpointerdown="event.stopPropagation()" onclick="event.stopPropagation()"><input type="checkbox" id="apChk' + mode + '" ' + ((autoPlayMask & (1 << mode)) ? 'checked' : '') + ' onchange="toggleCarouselPage(' + mode + ', this.checked)"> 加入輪播</label></div>' +
+    '</div>';
+  }).join('');
+  g.querySelectorAll('.page-tile').forEach(tile => {
+    tile.addEventListener('pointerdown', e => {
+      if(e.button !== 0 || e.target.closest('.pt-chk') || e.target.closest('.pt-nav')) return;
+      e.preventDefault();
+      const mode = Number(tile.dataset.mode);
+      const st = { mode, tile, pointerId: e.pointerId, startX: e.clientX, startY: e.clientY, offsetX: 0, offsetY: 0, ghost: null, dragging: false, moved: false, timer: null };
+      st.timer = setTimeout(() => startDragNow(st, st.startX, st.startY), 120);
+      dragState = st;
+    });
+  });
+  applyPageLock(activePage);
+  if(lastStatusData) updateOutlinePreviews(lastStatusData, true);
+}
+
+window.addEventListener('pointermove', e => {
+  if(!dragState) return;
+  if(!dragState.dragging){
+    if(Math.hypot(e.clientX - dragState.startX, e.clientY - dragState.startY) >= 5){
+      startDragNow(dragState, e.clientX, e.clientY);
+    } else {
+      return;
+    }
+  }
+  e.preventDefault();
+  if(dragState.ghost){
+    dragState.ghost.style.left = (e.clientX - dragState.offsetX) + 'px';
+    dragState.ghost.style.top = (e.clientY - dragState.offsetY) + 'px';
+  }
+  const el = document.elementFromPoint(e.clientX, e.clientY);
+  const targetTile = el && el.closest('.page-tile');
+  if(targetTile && targetTile !== dragState.tile){
+    const grid = document.getElementById('outlineGrid');
+    const tiles = Array.from(grid.children);
+    const fromIdx = tiles.indexOf(dragState.tile);
+    const toIdx = tiles.indexOf(targetTile);
+    if(fromIdx >= 0 && toIdx >= 0){
+      if(fromIdx < toIdx) grid.insertBefore(dragState.tile, targetTile.nextSibling);
+      else grid.insertBefore(dragState.tile, targetTile);
+      pageOrder = Array.from(grid.children).map(c => Number(c.dataset.mode));
+      dragState.moved = true;
+    }
+  }
+});
+
+function finishDrag(){
+  if(!dragState) return;
+  const st = dragState;
+  dragState = null;
+  clearTimeout(st.timer);
+  if(st.ghost) st.ghost.remove();
+  st.tile.classList.remove('placeholder');
+  document.body.style.cursor = '';
+  try { st.tile.releasePointerCapture(st.pointerId); } catch(err){}
+  if(st.dragging){
+    if(st.moved){
+      try { localStorage.setItem('gw_page_order', JSON.stringify(pageOrder)); } catch(e){}
+      sendCmd({autoPlayOrder: pageOrder});
+    }
+  } else {
+    selectPage(st.mode);
+  }
+}
+window.addEventListener('pointerup', finishDrag);
+window.addEventListener('pointercancel', finishDrag);
+
+function applyPageLock(mode){
+  activePage = mode;
+  pageOrder.forEach(m=>{
+    const el = document.getElementById('tile' + m);
+    if(el){
+      const inCarousel = Boolean(autoPlayMask & (1 << m));
+      el.classList.toggle('selected', m === mode);
+      el.classList.toggle('muted', !inCarousel);
+    }
+  });
+  document.querySelectorAll('.card[data-page]').forEach(card=>{
+    const pg = Number(card.dataset.page);
+    const inCarousel = Boolean(autoPlayMask & (1 << pg));
+    card.classList.toggle('selected', pg === mode);
+    card.classList.toggle('readonly', !inCarousel);
+  });
+}
+function selectPage(mode){
+  applyPageLock(mode);
+  sendCmd({mode: mode});
+}
+function stepPhoto(delta){
+  if(!lastStatusData) return;
+  const total = (lastStatusData.builtinPhotos || 0) + (lastStatusData.uploadedCount || 0);
+  if(total <= 0) return;
+  const cur = lastStatusData.photoIdx || 0;
+  const next = (cur + delta + total) % total;
+  lastStatusData.photoIdx = next;
+  applyPageLock(2);
+  sendCmd({showPhoto: next});
+}
+function toggleCarouselPage(mode, checked){
+  if(checked) autoPlayMask |= (1 << mode);
+  else autoPlayMask &= ~(1 << mode);
+  applyPageLock(activePage);
+  sendCmd({autoPlayMask: autoPlayMask});
+}
+function updateOutlinePreviews(d, skipOrderSync){
+  lastStatusData = d;
+  if(!skipOrderSync && !dragState && Array.isArray(d.autoPlayOrder) && d.autoPlayOrder.length === 7){
+    if(d.autoPlayOrder.join(',') !== pageOrder.join(',')){
+      pageOrder = d.autoPlayOrder.slice();
+      try { localStorage.setItem('gw_page_order', JSON.stringify(pageOrder)); } catch(e){}
+      initOutline();
+      return;
+    }
+  }
+  const now = new Date();
+  const hhmm = String(now.getHours()).padStart(2,'0') + ':' + String(now.getMinutes()).padStart(2,'0');
+  const dt = (now.getMonth()+1) + '/' + now.getDate();
+  const cHex = CLOCK_HEX[d.clockColor || 0] || '#ffeb3b';
+  document.getElementById('ptScr0').innerHTML = '<div style="font-size:10px;color:#aaa;">' + dt + (d.clockBgIdx >= 0 ? ' · 自訂桌布' : ' · 預設桌布') + '</div><div style="font-size:20px;font-weight:700;color:' + cHex + ';">' + hhmm + '</div>';
+  const wRaw = d.weatherStr || d.zh || '';
+  const wParts = wRaw.split(' / ');
+  const wTop = wParts[0] || '天氣';
+  const wBot = wParts.slice(1).join(' · ');
+  document.getElementById('ptScr1').innerHTML = '<div style="color:#4fc3f7;font-weight:600;font-size:12px;">' + wTop + '</div><div style="color:#ffd54f;font-size:10px;margin-top:3px;">' + wBot + '</div>';
+  const totalP = (d.builtinPhotos || 0) + (d.uploadedCount || 0);
+  const idxP = d.photoIdx || 0;
+  const curP = totalP > 0 ? (idxP + 1) : 0;
+  const thumbKey = (espIp || '') + '|' + idxP + '|' + totalP;
+  if(thumbKey !== lastPhotoThumbKey || !document.getElementById('ptPhotoImg')){
+    lastPhotoThumbKey = thumbKey;
+    const imgUrl = (espIp && location.protocol !== 'https:' && totalP > 0) ? ('http://' + espIp + '/api/photo_img?i=' + idxP + '&n=' + totalP) : '';
+    const inner = imgUrl
+      ? ('<img id="ptPhotoImg" class="pt-thumb" src="' + imgUrl + '" onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'block\';"><div style="display:none;font-size:11px;">🖼️ ' + curP + '/' + totalP + '</div><span class="pt-thumb-cnt">' + curP + '/' + totalP + '</span>')
+      : ('<div style="font-size:15px;">🖼️</div><div style="font-weight:600;">' + curP + ' / ' + totalP + '</div>');
+    document.getElementById('ptScr2').innerHTML =
+      '<div class="pt-album-wrap">' +
+        '<div class="pt-album-info">' + inner + '</div>' +
+        '<div class="pt-nav" onpointerdown="event.stopPropagation()" onclick="event.stopPropagation()">' +
+          '<button title="上一張" onclick="stepPhoto(-1)">▲</button>' +
+          '<button title="下一張" onclick="stepPhoto(1)">▼</button>' +
+        '</div>' +
+      '</div>';
+  }
+  const igCol = (d.igColors && d.igColors[1]) ? d.igColors[1] : '#ffeb3b';
+  document.getElementById('ptScr6').innerHTML = '<div style="color:#00e5ff;font-size:10.5px;">@' + d.igUser + '</div><div style="font-size:16px;font-weight:700;color:' + igCol + ';">' + d.igFollowers + '</div><div style="font-size:9.5px;color:#999;">FOLLOWERS' + (d.igNewPost ? ' <b style="color:#ff5252">NEW!</b>' : '') + '</div>';
+  const finParts = (d.fin || '').split(' ｜ ').map(x => '<div style="font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;">' + x + '</div>').join('');
+  document.getElementById('ptScr5').innerHTML = finParts || '台股看板';
+  document.getElementById('ptScr4').innerHTML = '<div style="color:#00e5ff;font-weight:600;">PC MONITOR</div><div style="font-size:10px;color:#888;margin-top:2px;">CPU / RAM / GPU</div>';
+  document.getElementById('ptScr3').innerHTML = '<div style="font-size:16px;">✍️</div><div style="font-size:10.5px;color:#ffd54f;">便利貼 ＆ 塗鴉</div>';
+  if(d.autoPlayMask !== undefined){
+    autoPlayMask = d.autoPlayMask;
+    pageOrder.forEach(m=>{
+      const chk = document.getElementById('apChk' + m);
+      if(chk) chk.checked = Boolean(autoPlayMask & (1 << m));
+    });
+    applyPageLock(activePage);
+  }
+}
+initOutline();
+
 function render(d){
   if(d.ip) espIp = d.ip;
   let s = '目前：<b>' + d.modeName + (d.subName ? ' - ' + d.subName : '') + '</b> ｜ 背光：<b>' + (d.backlight ? Math.round(d.brightness/255*100)+'%' : '關') + '</b> ｜ IG @' + d.igUser + ': <b>' + d.igFollowers + '</b>' + (d.igNewPost ? ' <b style="color:#ff5252">[NEW!]</b>' : '');
-  s += '<br>' + d.zh + ' ｜ ' + d.ch + '<br>' + d.fin;
+  s += '<br>' + (d.weatherStr || d.zh) + '<br>' + d.fin;
   document.getElementById('st').innerHTML = s;
   document.getElementById('igNewRow').style.display = d.igNewPost ? 'grid' : 'none';
-  for(let i=0;i<7;i++) document.getElementById('m'+i).className = (d.mode===i ? 'active' : '');
+  if(!inited || !d.autoplay) applyPageLock(d.mode);
+  updateOutlinePreviews(d);
   for(let i=0;i<6;i++) document.getElementById('cc'+i).className = 'swatch' + (d.clockColor===i ? ' sel' : '');
-  let bl = document.getElementById('bl'); bl.textContent = d.backlight ? '💡 背光：開' : '🌙 背光：關'; bl.className = d.backlight ? 'ok' : 'warn';
+  let bl = document.getElementById('bl'); bl.textContent = d.backlight ? '💡 背光：開' : '🌙 背光：關'; bl.className = 'full ' + (d.backlight ? 'ok' : 'warn');
   let ap = document.getElementById('ap'); ap.textContent = d.autoplay ? '🔁 輪播：開' : '🔁 輪播：關'; ap.className = d.autoplay ? 'active' : '';
   document.getElementById('br').value = d.brightness;
   document.getElementById('brVal').textContent = Math.round(d.brightness/255*100) + '%';
@@ -546,6 +833,7 @@ function render(d){
   let nm = document.getElementById('nmBtn'); nm.textContent = nightOn ? '🌙 夜間息屏：開' : '🌙 夜間息屏：關'; nm.className = nightOn ? 'active' : '';
   document.getElementById('nStart').value = d.nightStart;
   document.getElementById('nEnd').value = d.nightEnd;
+  if(d.weatherCity !== undefined) document.getElementById('wCity').value = String(d.weatherCity);
   if(!inited){
     setStockSelectValue('s0', d.s0); setStockSelectValue('s1', d.s1); setStockSelectValue('s2', d.s2);
     document.getElementById('igIn').value = d.igUser;
