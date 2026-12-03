@@ -86,6 +86,7 @@
       <h2>☁️ 😽 CitLali Server Screen 😽</h2>
       <span id="conn" class="badge">未連線</span>
       <input type="text" id="ch" value="silver1031" placeholder="頻道密鑰" style="width:110px;text-align:left;padding:4px 6px;">
+      <input type="text" id="ch" value="silver1031" autocomplete="off" placeholder="頻道密鑰" style="width:110px;text-align:left;padding:4px 6px;">
       <button class="active" onclick="connectMqtt()" style="padding:4px 8px;font-size:12px;">重連</button>
     </div>
     <div class="status" id="st">等待 ESP32 狀態回報...</div>
@@ -96,7 +97,6 @@
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
         <div class="title" style="margin:0;">📑 頁面大綱預覽 ＆ 輪播勾選</div>
         <button id="ap" onclick="sendCmd({autoplay:'toggle'})" style="padding:4px 10px;font-size:12px;">🔁 輪播：關</button>
-        <button id="apAlb" onclick="toggleAlbumOnly()" style="padding:4px 10px;font-size:12px;">🖼️ 只輪播相簿</button>
         <button id="apAlb" onclick="toggleAlbumOnly()" disabled style="padding:4px 10px;font-size:12px;">🖼️ 只輪播相簿</button>
         <span style="font-size:12px;color:#ccc;display:inline-flex;align-items:center;gap:4px;">間隔<input type="number" id="apSec" min="3" max="300" value="10" style="width:52px;padding:3px 5px;text-align:center;" onchange="saveAutoPlaySec()">秒</span>
         <button id="sortBtn" onclick="toggleSortMode()" style="padding:4px 10px;font-size:12px;">✏️ 排序</button>
@@ -284,6 +284,7 @@ function connectMqtt(){
     sendCmd({sync:true});
   });
   client.on('close', ()=>{ badge.textContent = '已斷線'; badge.className = 'badge'; });
+  client.on('error', (err)=>{ badge.textContent = '連線錯誤'; badge.className = 'badge'; document.getElementById('st').textContent = 'MQTT 錯誤：' + (err && err.message ? err.message : err); });
   client.on('message', (t, msg)=>{
     if(t === topic('status')){
       try{
@@ -294,6 +295,10 @@ function connectMqtt(){
           autoFetchIgAvatar();
         }
       }catch(e){}
+      }catch(e){
+        console.error(e);
+        document.getElementById('st').textContent = '狀態解析錯誤：' + e.message;
+      }
     } else if(t === topic('img/ack')){
       try{
         const a = JSON.parse(msg.toString());
@@ -1151,7 +1156,6 @@ function render(d){
   let bl = document.getElementById('bl'); bl.textContent = d.backlight ? '💡 背光：開' : '🌙 背光：關'; bl.className = 'full ' + (d.backlight ? 'ok' : 'warn');
   let ap = document.getElementById('ap'); ap.textContent = d.autoplay ? '🔁 輪播：開' : '🔁 輪播：關'; ap.className = d.autoplay ? 'active' : '';
   apAlbumOnly = Boolean(d.autoPlayAlbumOnly);
-  let apAlb = document.getElementById('apAlb'); apAlb.className = apAlbumOnly ? 'active' : '';
   let apAlb = document.getElementById('apAlb'); apAlb.className = apAlbumOnly ? 'active' : ''; apAlb.disabled = !d.autoplay;
   if(d.autoPlaySec !== undefined && document.activeElement !== document.getElementById('apSec')) document.getElementById('apSec').value = d.autoPlaySec;
   document.getElementById('br').value = d.brightness;
