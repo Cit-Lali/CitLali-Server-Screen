@@ -28,12 +28,13 @@
   button:disabled{opacity:.45;cursor:not-allowed;}
   .active{background:#1976d2 !important;}
   .warn{background:#b71c1c;}
-  .ok{background:#2e7d32;}
   .ok{background:#b39ddb;color:#1a1026;font-weight:600;}
   .full{grid-column:1/-1;}
   canvas{background:#000;border:2px solid #444;border-radius:7px;margin:4px auto;display:block;touch-action:none;}
   .plist{flex:1;overflow-y:auto;max-height:175px;margin-top:6px;padding-right:2px;}
-  .row{display:flex;justify-content:space-between;align-items:center;background:#262626;border-radius:6px;padding:5px 8px;margin-top:5px;font-size:12px;}
+  .row{display:flex;justify-content:space-between;align-items:center;background:#262626;border:1px solid transparent;border-radius:6px;padding:6px 8px;margin-top:5px;font-size:12px;cursor:pointer;transition:.15s;}
+  .row:hover{background:#303030;}
+  .row.cur{border-color:#ff69b4;background:#2d222b;}
   .row button{padding:4px 7px;font-size:11.5px;margin-left:4px;}
   input[type=file]{width:100%;margin:2px 0;color:#ccc;font-size:11.5px;}
   input[type=range]{flex:1;accent-color:#1976d2;}
@@ -189,18 +190,12 @@
 
       <div class="card grow" data-page="2">
         <div class="title">📤 相簿照片上傳 ＆ 桌布管理</div>
-        <div class="inline" style="align-items:flex-start;gap:10px;margin-top:4px;">
-          <canvas id="cv" width="128" height="160" style="width:96px;height:120px;margin:0;flex-shrink:0;"></canvas>
-          <div style="flex:1;display:flex;flex-direction:column;gap:6px;text-align:left;">
-            <input type="file" id="file" accept="image/*">
-            <div class="grid" style="margin-top:0;">
-              <button id="fitCover" class="active" onclick="setFit('cover')">滿版裁切</button>
-              <button id="fitContain" onclick="setFit('contain')">完整縮放</button>
-            </div>
-            <button id="upBtn" class="ok" onclick="uploadPhoto()" disabled>📤 上傳</button>
-            <div class="hint" id="upMsg" style="margin-top:0;">支援 JPG / PNG / WebP（分塊雲端傳送）</div>
-          </div>
+        <canvas id="cv" width="128" height="160" style="width:176px;height:220px;margin:6px auto;cursor:grab;"></canvas>
+        <div class="inline" style="margin-top:4px;gap:8px;">
+          <input type="file" id="file" accept="image/*" style="flex:1;min-width:120px;">
+          <button id="upBtn" class="ok" onclick="uploadPhoto()" disabled style="padding:6px 16px;">📤 上傳</button>
         </div>
+        <div class="hint" id="upMsg" style="margin-top:4px;">支援 JPG / PNG / WebP（單指拖曳 · 雙指/滾輪縮放）</div>
         <div id="plistMeta" class="hint" style="margin-top:6px;"></div>
         <div id="plist" class="plist"></div>
       </div>
@@ -446,17 +441,29 @@ async function sendNote(){
   sendChunkedImage('note', jpg, 'jpg', document.getElementById('noteMsg'), document.getElementById('noteBtn'));
 }
 
-function drawSmoothImage(targetCtx, img, dstW, dstH, mode){
+function drawSmoothImage(targetCtx, img, dstW, dstH, mode, panX = 0, panY = 0, zoom = 1){
   const iw = img.width, ih = img.height;
-  let sx = 0, sy = 0, sw = iw, sh = ih, dx = 0, dy = 0, dw = dstW, dh = dstH;
-  if(mode === 'cover'){
-    const srcR = iw / ih, dstR = dstW / dstH;
-    if(srcR > dstR){ sw = ih * dstR; sx = (iw - sw) / 2; }
-    else { sh = iw / dstR; sy = (ih - sh) / 2; }
+  const baseScale = (mode === 'cover') ? Math.max(dstW / iw, dstH / ih) : Math.min(dstW / iw, dstH / ih);
+  const scale = baseScale * Math.max(0.4, zoom);
+  const rw = iw * scale, rh = ih * scale;
+  let sx, sy, sw, sh, dx, dy, dw, dh;
+  if(rw >= dstW){
+    const maxPX = (rw - dstW) / 2;
+    panX = Math.max(-maxPX, Math.min(maxPX, panX));
+    sw = dstW / scale; sx = (iw - sw) / 2 - panX / scale; dx = 0; dw = dstW;
   } else {
-    const s = Math.min(dstW / iw, dstH / ih);
-    dw = Math.round(iw * s); dh = Math.round(ih * s);
-    dx = Math.round((dstW - dw) / 2); dy = Math.round((dstH - dh) / 2);
+    const maxPX = (dstW - rw) / 2;
+    panX = Math.max(-maxPX, Math.min(maxPX, panX));
+    sw = iw; sx = 0; dw = Math.round(rw); dx = Math.round((dstW - dw) / 2 + panX);
+  }
+  if(rh >= dstH){
+    const maxPY = (rh - dstH) / 2;
+    panY = Math.max(-maxPY, Math.min(maxPY, panY));
+    sh = dstH / scale; sy = (ih - sh) / 2 - panY / scale; dy = 0; dh = dstH;
+  } else {
+    const maxPY = (dstH - rh) / 2;
+    panY = Math.max(-maxPY, Math.min(maxPY, panY));
+    sh = ih; sy = 0; dh = Math.round(rh); dy = Math.round((dstH - dh) / 2 + panY);
   }
   let cur = document.createElement('canvas');
   let cw = Math.max(dw, Math.min(Math.round(sw), dw * 8));
@@ -478,19 +485,74 @@ function drawSmoothImage(targetCtx, img, dstW, dstH, mode){
   targetCtx.imageSmoothingEnabled = true;
   targetCtx.imageSmoothingQuality = 'high';
   targetCtx.drawImage(cur, 0, 0, cw, ch, dx, dy, dw, dh);
+  return { panX, panY };
 }
 
 // --- Photo Upload ---
-function setFit(m){ fitMode = m; document.getElementById('fitCover').className = (m==='cover'?'active':''); document.getElementById('fitContain').className = (m==='contain'?'active':''); drawPreview(); }
+let imgPanX = 0, imgPanY = 0, imgZoom = 1, cvDrag = null;
+const cvPts = new Map();
+let pinchStartDist = 0, pinchStartZoom = 1;
+function setZoom(z){
+  imgZoom = Math.max(0.5, Math.min(3, z));
+  drawPreview();
+}
 function drawPreview(){
   if(!loadedImg) return;
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 128, 160);
-  drawSmoothImage(ctx, loadedImg, 128, 160, fitMode);
+  const clamped = drawSmoothImage(ctx, loadedImg, 128, 160, fitMode, imgPanX, imgPanY, imgZoom);
+  imgPanX = clamped.panX; imgPanY = clamped.panY;
 }
+cv.addEventListener('wheel', e => {
+  if(!loadedImg) return;
+  e.preventDefault();
+  setZoom(imgZoom + (e.deltaY < 0 ? 0.1 : -0.1));
+}, {passive:false});
+cv.addEventListener('pointerdown', e => {
+  if(!loadedImg || e.button !== 0) return;
+  e.preventDefault();
+  cvPts.set(e.pointerId, {x: e.clientX, y: e.clientY});
+  try { cv.setPointerCapture(e.pointerId); } catch(err){}
+  if(cvPts.size === 1){
+    cv.style.cursor = 'grabbing';
+    cvDrag = { id: e.pointerId, x: e.clientX, y: e.clientY, px: imgPanX, py: imgPanY };
+  } else if(cvPts.size === 2){
+    cvDrag = null;
+    const [a, b] = Array.from(cvPts.values());
+    pinchStartDist = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+    pinchStartZoom = imgZoom;
+  }
+});
+cv.addEventListener('pointermove', e => {
+  if(!loadedImg || !cvPts.has(e.pointerId)) return;
+  e.preventDefault();
+  cvPts.set(e.pointerId, {x: e.clientX, y: e.clientY});
+  if(cvPts.size === 2){
+    const [a, b] = Array.from(cvPts.values());
+    const dist = Math.hypot(a.x - b.x, a.y - b.y);
+    setZoom(pinchStartZoom * (dist / pinchStartDist));
+  } else if(cvDrag && cvDrag.id === e.pointerId){
+    const r = cv.getBoundingClientRect();
+    imgPanX = cvDrag.px + (e.clientX - cvDrag.x) * (128 / r.width);
+    imgPanY = cvDrag.py + (e.clientY - cvDrag.y) * (160 / r.height);
+    drawPreview();
+  }
+});
+function endCvDrag(e){
+  if(e) cvPts.delete(e.pointerId);
+  if(cvPts.size === 1){
+    const [id, pt] = cvPts.entries().next().value;
+    cvDrag = { id, x: pt.x, y: pt.y, px: imgPanX, py: imgPanY };
+  } else {
+    cvDrag = null;
+    if(cvPts.size === 0) cv.style.cursor = 'grab';
+  }
+}
+cv.addEventListener('pointerup', endCvDrag);
+cv.addEventListener('pointercancel', endCvDrag);
 document.getElementById('file').addEventListener('change', (e)=>{
   const f = e.target.files[0]; if(!f) return;
   const img = new Image();
-  img.onload = ()=>{ loadedImg = img; drawPreview(); document.getElementById('upBtn').disabled = false; document.getElementById('upMsg').textContent = '已載入預覽，可點上傳'; URL.revokeObjectURL(img.src); };
+  img.onload = ()=>{ loadedImg = img; imgPanX = 0; imgPanY = 0; setZoom(1); document.getElementById('upBtn').disabled = false; document.getElementById('upMsg').textContent = '已載入預覽（可拖曳與滾輪/雙指縮放）'; URL.revokeObjectURL(img.src); };
   img.src = URL.createObjectURL(f);
 });
 async function uploadPhoto(){
@@ -634,6 +696,47 @@ function toggleSortMode(){
 const thumbCache = {};
 const thumbRecv = {};
 
+let pendingCvPreviewIdx = -1;
+function drawUrlOnCv(url, label){
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onload = ()=>{
+    loadedImg = null;
+    document.getElementById('upBtn').disabled = true;
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 128, 160);
+    ctx.drawImage(img, 0, 0, 128, 160);
+    document.getElementById('upMsg').textContent = '目前顯示：' + label + '（選擇新檔案即可上傳）';
+  };
+  img.src = url;
+}
+
+function previewExistingPhoto(gIdx, label){
+  if(!lastStatusData) return;
+  const totalP = (lastStatusData.builtinPhotos || 0) + (lastStatusData.uploadedCount || 0);
+  const k = gIdx + '|' + totalP;
+  pendingCvPreviewIdx = gIdx;
+  if(thumbCache[k]){
+    drawUrlOnCv(thumbCache[k], label);
+    return;
+  }
+  if(espIp && location.protocol !== 'https:'){
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = ()=>{
+      loadedImg = null;
+      document.getElementById('upBtn').disabled = true;
+      ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 128, 160);
+      ctx.drawImage(img, 0, 0, 128, 160);
+      document.getElementById('upMsg').textContent = '目前顯示：' + label + '（選擇新檔案即可上傳）';
+    };
+    img.onerror = ()=>{ requestMqttThumb(gIdx, totalP); };
+    img.src = 'http://' + espIp + '/api/photo_img?i=' + gIdx + '&n=' + totalP;
+  } else {
+    document.getElementById('upMsg').textContent = '載入 ' + label + ' 預覽中...';
+    requestMqttThumb(gIdx, totalP);
+  }
+}
+
 function handleMqttThumbChunk(p){
   if(!lastStatusData) return;
   const totalP = (lastStatusData.builtinPhotos || 0) + (lastStatusData.uploadedCount || 0);
@@ -656,6 +759,10 @@ function handleMqttThumbChunk(p){
     if((lastStatusData.photoIdx || 0) === p.idx){
       const img = document.getElementById('ptPhotoImg');
       if(img){ img.src = url; img.style.display = 'block'; if(img.nextElementSibling) img.nextElementSibling.style.display = 'none'; }
+    }
+    if(pendingCvPreviewIdx === p.idx){
+      const upNum = p.idx - (lastStatusData.builtinPhotos || 0) + 1;
+      drawUrlOnCv(url, upNum > 0 ? ('照片 #' + upNum) : ('內建 #' + (p.idx + 1)));
     }
   }
 }
@@ -897,8 +1004,7 @@ function render(d){
   let pl = '';
   for(let i=0;i<d.uploadedCount;i++){
     const gIdx = d.builtinPhotos + i;
-    pl += '<div class="row"><span>照片 #' + (i+1) + (d.clockBgIdx===i ? ' [桌布]' : '') + (d.bootBgIdx===i ? ' [開機]' : '') + '</span><div>';
-    pl += '<button onclick="sendCmd({showPhoto:' + gIdx + '})">顯示</button>';
+    pl += '<div class="row' + (d.photoIdx===gIdx ? ' cur' : '') + '" data-gidx="' + gIdx + '"><span>照片 #' + (i+1) + (d.clockBgIdx===i ? ' [桌布]' : '') + (d.bootBgIdx===i ? ' [開機]' : '') + '</span><div>';
     pl += '<button class="active" onclick="sendCmd({clockBg:' + i + '})">設桌布</button>';
     pl += '<button class="ok" onclick="sendCmd({bootBg:' + i + '})">設開機</button>';
     pl += '<button class="warn" onclick="sendCmd({delPhoto:' + i + '})">刪</button>';
@@ -906,6 +1012,30 @@ function render(d){
   }
   document.getElementById('plist').innerHTML = pl;
 }
+
+let plistTap = null;
+const plistEl = document.getElementById('plist');
+plistEl.addEventListener('pointerdown', e => {
+  if(e.target.closest('button')) return;
+  const row = e.target.closest('.row[data-gidx]');
+  if(!row) return;
+  plistTap = { id: e.pointerId, x: e.clientX, y: e.clientY, gIdx: Number(row.dataset.gidx), moved: false };
+});
+plistEl.addEventListener('pointermove', e => {
+  if(!plistTap || plistTap.id !== e.pointerId) return;
+  if(Math.hypot(e.clientX - plistTap.x, e.clientY - plistTap.y) >= 8) plistTap.moved = true;
+});
+plistEl.addEventListener('pointerup', e => {
+  if(!plistTap || plistTap.id !== e.pointerId) return;
+  const t = plistTap; plistTap = null;
+  if(!t.moved) sendCmd({showPhoto: t.gIdx});
+  if(!t.moved){
+    sendCmd({showPhoto: t.gIdx});
+    const upNum = t.gIdx - ((lastStatusData && lastStatusData.builtinPhotos) || 0) + 1;
+    previewExistingPhoto(t.gIdx, '照片 #' + upNum);
+  }
+});
+plistEl.addEventListener('pointercancel', () => { plistTap = null; });
 
 connectMqtt();
 </script>
