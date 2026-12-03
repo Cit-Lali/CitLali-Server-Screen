@@ -274,6 +274,7 @@ function connectMqtt(){
     badge.textContent = '已連線'; badge.className = 'badge on';
     client.subscribe(topic('status'));
     client.subscribe(topic('img/ack'));
+    client.subscribe(topic('photo/thumb'));
     sendCmd({sync:true});
   });
   client.on('close', ()=>{ badge.textContent = '已斷線'; badge.className = 'badge'; });
@@ -293,6 +294,11 @@ function connectMqtt(){
         if(ackWaiter && ackWaiter.match(a)){
           const w = ackWaiter; ackWaiter = null; clearTimeout(w.timer); w.resolve(a);
         }
+      }catch(e){}
+    } else if(t === topic('photo/thumb')){
+      try{
+        const p = JSON.parse(msg.toString());
+        handleMqttThumbChunk(p);
       }catch(e){}
     }
   });
@@ -476,10 +482,6 @@ function setFit(m){ fitMode = m; document.getElementById('fitCover').className =
 function drawPreview(){
   if(!loadedImg) return;
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 128, 160);
-  const iw = loadedImg.width, ih = loadedImg.height;
-  const s = (fitMode === 'cover') ? Math.max(128/iw, 160/ih) : Math.min(128/iw, 160/ih);
-  const nw = iw*s, nh = ih*s;
-  ctx.drawImage(loadedImg, (128-nw)/2, (160-nh)/2, nw, nh);
   drawSmoothImage(ctx, loadedImg, 128, 160, fitMode);
 }
 document.getElementById('file').addEventListener('change', (e)=>{
@@ -501,9 +503,6 @@ document.getElementById('igFile').addEventListener('change', (e)=>{
   img.onload = ()=>{
     igCtx.fillStyle = '#000'; igCtx.fillRect(0,0,64,64);
     igCtx.save(); igCtx.beginPath(); igCtx.arc(32,32,32,0,Math.PI*2); igCtx.clip();
-    const s = Math.max(64/img.width, 64/img.height);
-    const nw = img.width*s, nh = img.height*s;
-    igCtx.drawImage(img, (64-nw)/2, (64-nh)/2, nw, nh);
     drawSmoothImage(igCtx, img, 64, 64, 'cover');
     igCtx.restore();
     igAvLoaded = true; document.getElementById('igAvBtn').disabled = false;
@@ -526,9 +525,6 @@ function autoFetchIgAvatar(){
   img.onload = ()=>{
     igCtx.fillStyle = '#000'; igCtx.fillRect(0,0,64,64);
     igCtx.save(); igCtx.beginPath(); igCtx.arc(32,32,32,0,Math.PI*2); igCtx.clip();
-    const s = Math.max(64/img.width, 64/img.height);
-    const nw = img.width*s, nh = img.height*s;
-    igCtx.drawImage(img, (64-nw)/2, (64-nh)/2, nw, nh);
     drawSmoothImage(igCtx, img, 64, 64, 'cover');
     igCtx.restore();
     igAvLoaded = true; document.getElementById('igAvBtn').disabled = false;
@@ -624,6 +620,44 @@ try {
   if(Array.isArray(saved) && saved.length === 7) pageOrder = saved;
 } catch(e){}
 let dragState = null, lastStatusData = null, lastPhotoThumbKey = '';
+const thumbCache = {};
+const thumbRecv = {};
+
+function handleMqttThumbChunk(p){
+  if(!lastStatusData) return;
+  const totalP = (lastStatusData.builtinPhotos || 0) + (lastStatusData.uploadedCount || 0);
+  const k = p.idx + '|' + totalP;
+  if(!thumbRecv[k] || thumbRecv[k].total !== p.total){
+    thumbRecv[k] = { total: p.total, parts: new Array(p.total), got: 0 };
+  }
+  const r = thumbRecv[k];
+  if(!r.parts[p.seq]){ r.parts[p.seq] = p.b64; r.got++; }
+  if(r.got === r.total){
+    const bytesList = r.parts.map(b64 => {
+      const bin = atob(b64);
+      const u8 = new Uint8Array(bin.length);
+      for(let i=0;i<bin.length;i++) u8[i] = bin.charCodeAt(i);
+      return u8;
+    });
+    const url = URL.createObjectURL(new Blob(bytesList, {type:'image/jpeg'}));
+    thumbCache[k] = url;
+    delete thumbRecv[k];
+    if((lastStatusData.photoIdx || 0) === p.idx){
+      const img = document.getElementById('ptPhotoImg');
+      if(img){ img.src = url; img.style.display = 'block'; if(img.nextElementSibling) img.nextElementSibling.style.display = 'none'; }
+    }
+  }
+}
+
+function requestMqttThumb(idxP, totalP){
+  const k = idxP + '|' + totalP;
+  if(thumbCache[k]){
+    const img = document.getElementById('ptPhotoImg');
+    if(img){ img.src = thumbCache[k]; img.style.display = 'block'; if(img.nextElementSibling) img.nextElementSibling.style.display = 'none'; }
+    return;
+  }
+  if(client && client.connected) sendCmd({getPhoto: idxP});
+}
 
 function startDragNow(st, curX, curY){
   if(st.dragging) return;
@@ -783,13 +817,16 @@ function updateOutlinePreviews(d, skipOrderSync){
   const totalP = (d.builtinPhotos || 0) + (d.uploadedCount || 0);
   const idxP = d.photoIdx || 0;
   const curP = totalP > 0 ? (idxP + 1) : 0;
-  const thumbKey = (espIp || '') + '|' + idxP + '|' + totalP;
+  const cacheKey = idxP + '|' + totalP;
+  const thumbKey = (espIp || '') + '|' + cacheKey;
   if(thumbKey !== lastPhotoThumbKey || !document.getElementById('ptPhotoImg')){
     lastPhotoThumbKey = thumbKey;
-    const imgUrl = (espIp && location.protocol !== 'https:' && totalP > 0) ? ('http://' + espIp + '/api/photo_img?i=' + idxP + '&n=' + totalP) : '';
-    const inner = imgUrl
-      ? ('<img id="ptPhotoImg" class="pt-thumb" src="' + imgUrl + '" onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'block\';"><div style="display:none;font-size:11px;">🖼️ ' + curP + '/' + totalP + '</div><span class="pt-thumb-cnt">' + curP + '/' + totalP + '</span>')
-      : ('<div style="font-size:15px;">🖼️</div><div style="font-weight:600;">' + curP + ' / ' + totalP + '</div>');
+    const cachedUrl = thumbCache[cacheKey] || '';
+    const canLan = Boolean(espIp && location.protocol !== 'https:' && totalP > 0);
+    const imgUrl = cachedUrl || (canLan ? ('http://' + espIp + '/api/photo_img?i=' + idxP + '&n=' + totalP) : '');
+    const inner = totalP > 0
+      ? ('<img id="ptPhotoImg" class="pt-thumb" ' + (imgUrl ? ('src="' + imgUrl + '"') : 'style="display:none;"') + ' onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'block\';requestMqttThumb(' + idxP + ',' + totalP + ');"><div style="display:' + (imgUrl ? 'none' : 'block') + ';font-size:11px;">🖼️ ' + curP + '/' + totalP + '</div><span class="pt-thumb-cnt">' + curP + '/' + totalP + '</span>')
+      : ('<div style="font-size:15px;">🖼️</div><div style="font-weight:600;">0 / 0</div>');
     document.getElementById('ptScr2').innerHTML =
       '<div class="pt-album-wrap">' +
         '<div class="pt-album-info">' + inner + '</div>' +
@@ -798,6 +835,7 @@ function updateOutlinePreviews(d, skipOrderSync){
           '<button title="下一張" onclick="stepPhoto(1)">▼</button>' +
         '</div>' +
       '</div>';
+    if(totalP > 0 && !imgUrl) requestMqttThumb(idxP, totalP);
   }
   const igCol = (d.igColors && d.igColors[1]) ? d.igColors[1] : '#ffeb3b';
   document.getElementById('ptScr6').innerHTML = '<div style="color:#00e5ff;font-size:10.5px;">@' + d.igUser + '</div><div style="font-size:16px;font-weight:700;color:' + igCol + ';">' + d.igFollowers + '</div><div style="font-size:9.5px;color:#999;">FOLLOWERS' + (d.igNewPost ? ' <b style="color:#ff5252">NEW!</b>' : '') + '</div>';
