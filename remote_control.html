@@ -93,9 +93,12 @@
 
   <div class="outline-card">
     <div class="outline-bar">
-      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
         <div class="title" style="margin:0;">📑 頁面大綱預覽 ＆ 輪播勾選</div>
         <button id="ap" onclick="sendCmd({autoplay:'toggle'})" style="padding:4px 10px;font-size:12px;">🔁 輪播：關</button>
+        <button id="apAlb" onclick="toggleAlbumOnly()" style="padding:4px 10px;font-size:12px;">🖼️ 只輪播相簿</button>
+        <button id="apAlb" onclick="toggleAlbumOnly()" disabled style="padding:4px 10px;font-size:12px;">🖼️ 只輪播相簿</button>
+        <span style="font-size:12px;color:#ccc;display:inline-flex;align-items:center;gap:4px;">間隔<input type="number" id="apSec" min="3" max="300" value="10" style="width:52px;padding:3px 5px;text-align:center;" onchange="saveAutoPlaySec()">秒</span>
         <button id="sortBtn" onclick="toggleSortMode()" style="padding:4px 10px;font-size:12px;">✏️ 排序</button>
       </div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;">
@@ -613,6 +616,16 @@ function autoFetchIgAvatar(){
 // --- Settings ---
 function toggleNight(){ nightOn = !nightOn; saveNight(); }
 function saveNight(){ sendCmd({ nightMode: nightOn, nightStart: Number(document.getElementById('nStart').value), nightEnd: Number(document.getElementById('nEnd').value) }); }
+let apAlbumOnly = false;
+function toggleAlbumOnly(){
+  apAlbumOnly = !apAlbumOnly;
+  sendCmd({ autoPlayAlbumOnly: apAlbumOnly });
+}
+function saveAutoPlaySec(){
+  let v = Math.max(3, Math.min(300, Number(document.getElementById('apSec').value) || 10));
+  document.getElementById('apSec').value = v;
+  sendCmd({ autoPlaySec: v });
+}
 function saveWeatherCity(){ sendCmd({ weatherCity: Number(document.getElementById('wCity').value) }); }
 function saveStocks(){ sendCmd({ stocks: [document.getElementById('s0').value.trim(), document.getElementById('s1').value.trim(), document.getElementById('s2').value.trim()] }); }
 function saveIg(){ let u = document.getElementById('igIn').value.trim().replace(/^@+/, ''); if(u){ pendingAutoAvatar = true; document.getElementById('igAvMsg').textContent = '更新 IG 帳號並嘗試抓取頭貼...'; sendCmd({ igUser: u }); } }
@@ -691,7 +704,9 @@ async function exportFullBackup(){
         igUser: d.igUser,
         igColors: d.igColors,
         autoPlayMask: d.autoPlayMask,
-        autoPlayOrder: d.autoPlayOrder || pageOrder
+        autoPlayOrder: d.autoPlayOrder || pageOrder,
+        autoPlayAlbumOnly: d.autoPlayAlbumOnly,
+        autoPlaySec: d.autoPlaySec
       },
       photos: photos
     };
@@ -718,7 +733,6 @@ async function importFullBackup(input){
     const backup = JSON.parse(await f.text());
     const s = backup.settings || {};
     const photos = Array.isArray(backup.photos) ? backup.photos : [];
-    if(!confirm('確定還原備份嗎？（包含全部設定與 ' + photos.length + ' 張照片）')){ btn.disabled = false; return; }
     if(!confirm('確定還原備份嗎？（會先清空目前相簿，再還原全部設定與 ' + photos.length + ' 張照片）')){ btn.disabled = false; return; }
     msg.textContent = '清除舊照片中...';
     const curCnt = (lastStatusData && lastStatusData.uploadedCount) || 0;
@@ -736,6 +750,8 @@ async function importFullBackup(input){
     if(s.nightMode !== undefined) { baseCmd.nightMode = s.nightMode; baseCmd.nightStart = s.nightStart; baseCmd.nightEnd = s.nightEnd; }
     if(s.clockColor !== undefined) baseCmd.clockColor = s.clockColor;
     if(s.autoPlayMask !== undefined) baseCmd.autoPlayMask = s.autoPlayMask;
+    if(s.autoPlayAlbumOnly !== undefined) baseCmd.autoPlayAlbumOnly = s.autoPlayAlbumOnly;
+    if(s.autoPlaySec !== undefined) baseCmd.autoPlaySec = s.autoPlaySec;
     if(Array.isArray(s.autoPlayOrder) && s.autoPlayOrder.length === 7) baseCmd.autoPlayOrder = s.autoPlayOrder;
     if(Array.isArray(s.igColors)) baseCmd.igColors = s.igColors;
     sendCmd(baseCmd);
@@ -744,7 +760,6 @@ async function importFullBackup(input){
     if(Array.isArray(s.stocks) && s.stocks.length === 3){ sendCmd({stocks: s.stocks}); await new Promise(r=>setTimeout(r, 500)); }
     if(s.igUser){ sendCmd({igUser: s.igUser}); await new Promise(r=>setTimeout(r, 500)); }
 
-    const startCount = (lastStatusData && lastStatusData.uploadedCount) || 0;
     for(let i = 0; i < photos.length; i++){
       msg.textContent = '還原照片中 (' + (i+1) + '/' + photos.length + ')...';
       const bin = atob(photos[i]);
@@ -755,12 +770,10 @@ async function importFullBackup(input){
       await new Promise(r=>setTimeout(r, 250));
     }
     if(s.clockBgIdx !== undefined && s.clockBgIdx >= 0 && s.clockBgIdx < photos.length){
-      sendCmd({clockBg: startCount + s.clockBgIdx});
       sendCmd({clockBg: s.clockBgIdx});
       await new Promise(r=>setTimeout(r, 250));
     }
     if(s.bootBgIdx !== undefined && s.bootBgIdx >= 0 && s.bootBgIdx < photos.length){
-      sendCmd({bootBg: startCount + s.bootBgIdx});
       sendCmd({bootBg: s.bootBgIdx});
     }
     msg.textContent = '✅ 備份還原完成！（共還原 ' + photos.length + ' 張照片與所有設定）';
@@ -1137,6 +1150,10 @@ function render(d){
   for(let i=0;i<6;i++) document.getElementById('cc'+i).className = 'swatch' + (d.clockColor===i ? ' sel' : '');
   let bl = document.getElementById('bl'); bl.textContent = d.backlight ? '💡 背光：開' : '🌙 背光：關'; bl.className = 'full ' + (d.backlight ? 'ok' : 'warn');
   let ap = document.getElementById('ap'); ap.textContent = d.autoplay ? '🔁 輪播：開' : '🔁 輪播：關'; ap.className = d.autoplay ? 'active' : '';
+  apAlbumOnly = Boolean(d.autoPlayAlbumOnly);
+  let apAlb = document.getElementById('apAlb'); apAlb.className = apAlbumOnly ? 'active' : '';
+  let apAlb = document.getElementById('apAlb'); apAlb.className = apAlbumOnly ? 'active' : ''; apAlb.disabled = !d.autoplay;
+  if(d.autoPlaySec !== undefined && document.activeElement !== document.getElementById('apSec')) document.getElementById('apSec').value = d.autoPlaySec;
   document.getElementById('br').value = d.brightness;
   document.getElementById('brVal').textContent = Math.round(d.brightness/255*100) + '%';
   nightOn = d.nightMode;
